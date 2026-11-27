@@ -23,6 +23,12 @@
       </select>
       <span id="count"></span>
     </div>
+    <div class="loopbox" title="Loops: places where the family tree joins back on itself (e.g. cousins who married)">
+      <label><input type="checkbox" id="show-loops"> Loops <span id="loop-count"></span></label>
+      <button id="loop-prev" type="button" title="Previous loop">‹</button>
+      <button id="loop-next" type="button" title="Next loop">›</button>
+      <span id="loop-info"></span>
+    </div>
     <button id="btn-expand-all" type="button" title="Expand all collapsed branches">Expand all</button>
     <button id="btn-add" type="button">+ Person</button>
     <div class="zoom">
@@ -48,7 +54,9 @@
         <clipPath id="circ" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath>
       </defs>
       <g id="viewport">
+        <g id="loops"></g>
         <g id="edges"></g>
+        <g id="loop-lines"></g>
         <g id="nodes"></g>
       </g>
     </svg>

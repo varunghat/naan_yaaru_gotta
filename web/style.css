@@ -127,3 +127,14 @@ dialog::backdrop { background: rgba(0,0,0,.3); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .error { color: #b91c1c; margin: 0; font-size: 14px; }
 .error:empty { display: none; }
+
+/* loops (the tree joins back on itself) */
+.loop-area { fill-opacity: .14; stroke: none; }
+.loop-line { fill: none; stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+.node.inloop .card { stroke-width: 3.5; }
+.loop-label { font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
+.loop.current.loop-area { fill-opacity: .26; }
+.loop.current.loop-line { stroke-width: 6; }
+.loopbox { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
+.loopbox button { padding: 4px 9px; }
+#loop-info { font-size: 12px; color: var(--ink); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

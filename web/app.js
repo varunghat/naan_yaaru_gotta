@@ -25,6 +25,10 @@ let ego = localStorage.getItem('nyg.ego') || '';
 let depth = localStorage.getItem('nyg.depth') || '3';   // '1'..'8' or 'all'
 const collapsed = new Set(JSON.parse(localStorage.getItem('nyg.collapsed') || '[]'));
 let pathIds = new Set();            // highlighted relationship path
+let showLoops = localStorage.getItem('nyg.loops') !== '0';  // on unless switched off
+let loops = [];                     // see findLoops()
+let loopIdx = -1;
+const LOOP_COLORS = ['#f43f5e', '#f59e0b', '#10b981', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316'];
 const view = { x: 40, y: 40, k: 1 };
 const photoVer = {};
 const loadTime = Date.now();
@@ -387,6 +391,159 @@ function describeRelation(a, b) {
   return res;
 }
 
+/* ---------------- loops ----------------
+   A plain family tree has no cycles once each couple (with their children) is
+   treated as one "union" node. A cycle in that person-union graph is a real
+   loop: blood relatives who married (e.g. second cousins), or two families
+   linked twice by marriage (e.g. two brothers marrying two sisters).          */
+
+function findLoops() {
+  const adj = new Map();
+  const add = (a, b) => {
+    if (!adj.has(a)) adj.set(a, new Set());
+    if (!adj.has(b)) adj.set(b, new Set());
+    adj.get(a).add(b); adj.get(b).add(a);
+  };
+  const union = (ids) => 'u:' + [...ids].sort(cmpId).join('+');
+  for (const p of people.values()) {
+    const ps = parentsOf(p);
+    if (ps.length) { const u = union(ps); ps.forEach((x) => add('p:' + x, u)); add('p:' + p.ID, u); }
+    for (const sp of spousesOf(p)) { const u = union([p.ID, sp.id]); add('p:' + p.ID, u); add('p:' + sp.id, u); }
+  }
+  // spanning forest; every edge outside it closes exactly one independent loop
+  const seen = new Set(), tree = new Set();
+  const ek = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+  for (const start of adj.keys()) {
+    if (seen.has(start)) continue;
+    seen.add(start);
+    const q = [start];
+    while (q.length) {
+      const x = q.shift();
+      for (const y of adj.get(x)) if (!seen.has(y)) { seen.add(y); tree.add(ek(x, y)); q.push(y); }
+    }
+  }
+  const out = [], keys = new Set();
+  for (const [u, ns] of adj) {
+    for (const v of ns) {
+      if (u > v || tree.has(ek(u, v))) continue;
+      // shortest way round: a path u -> v that doesn't use the edge u-v itself
+      const prev = new Map([[u, null]]), q = [u];
+      while (q.length && !prev.has(v)) {
+        const x = q.shift();
+        for (const y of adj.get(x)) { if ((x === u && y === v) || prev.has(y)) continue; prev.set(y, x); q.push(y); }
+      }
+      if (!prev.has(v)) continue;
+      const cyc = [];
+      for (let x = v; x != null; x = prev.get(x)) cyc.unshift(x);
+      const key = [...cyc].sort().join(',');
+      if (keys.has(key)) continue;
+      keys.add(key);
+      const persons = cyc.filter((n) => n.startsWith('p:')).map((n) => n.slice(2));
+      out.push({ nodes: cyc, persons, ...loopLabel(persons) });
+    }
+  }
+  return out.sort((a, b) => a.persons.length - b.persons.length);
+}
+
+/** Name a loop after the couple who closes it, e.g. "P012 ⚭ P045 · second cousins". */
+function loopLabel(persons) {
+  const set = new Set(persons);
+  let best = null;
+  for (const a of persons) {
+    for (const s of spousesOf(people.get(a))) {
+      if (!set.has(s.id) || cmpId(a, s.id) > 0) continue;
+      const r = bloodRelations(a, s.id)[0];
+      let rel = null;
+      if (r) {
+        const t1 = bloodTerm(r, people.get(s.id));                         // spouse as seen from a
+        const t2 = bloodTerm(bloodRelations(s.id, a)[0], people.get(a));   // a as seen from spouse
+        const base = (t) => t.replace(/^(half-)?/, '');
+        rel = /cousin/.test(t1) && base(t1) === base(t2) ? t1 + 's' : `${t2} & ${t1}`;
+      }
+      const cand = { couple: [a, s.id], rel, dist: r ? r.up + r.down : 99 };
+      if (!best || cand.dist < best.dist) best = cand;
+    }
+  }
+  if (!best) return { couple: [], text: 'linked twice through children' };
+  const who = best.couple.map((id) => (people.get(id).Name === 'UNK' ? id : dispName(people.get(id)))).join(' ⚭ ');
+  return { couple: best.couple, text: best.rel ? `${who} · ${best.rel}` : `${who} · families linked twice by marriage` };
+}
+
+/**
+ * Trace a loop along the tree's own lines, using the geometry drawEdges() recorded.
+ * Returns the outline as a list of points, or null if part of the loop isn't drawn.
+ */
+function loopOutline(L) {
+  const pts = [], n = L.nodes.length;
+  for (let i = 0; i < n; i++) {
+    const u = L.nodes[i];
+    if (!u.startsWith('u:')) continue;
+    const a = L.nodes[(i - 1 + n) % n].slice(2), b = L.nodes[(i + 1) % n].slice(2);
+    const g = edgeGeom.get(u);
+    if (!g) return null;
+    const partners = u.slice(2).split('+');
+    if (partners.includes(a) && partners.includes(b) && g.spouse) {
+      // along the spouse line
+      pts.push(...(g.spouse.from === a ? g.spouse.pts : [...g.spouse.pts].reverse()));
+    } else {
+      // down/up the drop lines and along the bus between them
+      const ra = g.routes.get(a), rb = g.routes.get(b);
+      if (!ra || !rb) return null;
+      pts.push(...ra, ...[...rb].reverse());
+    }
+  }
+  return pts.length ? pts : null;
+}
+
+/** Which loop colour (if any) each person's card should take. */
+function loopColours() {
+  const m = new Map();
+  if (!showLoops) return m;
+  loops.forEach((L, i) => {
+    if (!L.outline) return;
+    L.persons.forEach((id) => { if (!m.has(id)) m.set(id, LOOP_COLORS[i % LOOP_COLORS.length]); });
+  });
+  return m;
+}
+
+function drawLoops(fillLayer, lineLayer) {
+  loops.forEach((L) => { L.outline = null; });
+  if (!showLoops) return;
+  loops.forEach((L, i) => {
+    const pts = loopOutline(L);
+    if (!pts) return;
+    L.outline = pts;
+    const color = LOOP_COLORS[i % LOOP_COLORS.length];
+    const cls = 'loop' + (i === loopIdx ? ' current' : '');
+    const d = 'M' + pts.map((p) => p.join(',')).join('L') + 'Z';
+    // shaded area underneath the lines…
+    svg('path', { class: cls + ' loop-area', d, fill: color }, fillLayer);
+    // …and the same lines, recoloured, on top of the normal ones
+    svg('path', { class: cls + ' loop-line', d, stroke: color }, lineLayer);
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    svg('text', { class: 'loop-label', x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, fill: color }, lineLayer).textContent = L.text;
+  });
+}
+
+function goToLoop(step) {
+  if (!loops.length) return;
+  loopIdx = (loopIdx + step + loops.length) % loops.length;
+  const L = loops[loopIdx];
+  const everyone = [...new Set(L.nodes.flatMap((n) => (n.startsWith('p:') ? [n.slice(2)] : n.slice(2).split('+'))))];
+  if (!everyone.every((id) => pos.has(id))) {
+    // re-centre on the couple and widen the view until the whole loop fits
+    const centre = L.couple[0] || L.persons[0];
+    setEgo(centre);
+    const far = Math.max(...everyone.map((id) => (relationPath(centre, id)?.ids.length || 99) - 1));
+    depth = far > 8 ? 'all' : String([1, 2, 3, 4, 5, 6, 8].find((d) => d >= far) || 8);
+    $('#depth').value = depth; localStorage.setItem('nyg.depth', depth);
+  }
+  showLoops = true; $('#show-loops').checked = true; localStorage.setItem('nyg.loops', '1');
+  render();
+  fitTo(everyone);
+  $('#loop-info').textContent = `${loopIdx + 1}/${loops.length}: ${L.text}`;
+}
+
 /* ---------------- layout ----------------
    The family is a graph, not a strict tree (cousin marriages, remarriage,
    half-siblings), so we lay it out in generation rows:
@@ -517,15 +674,16 @@ function adjacent(a, b) {
   return pa.y === pb.y && Math.abs(Math.abs(pa.x - pb.x) - (W + COUPLE_GAP)) < 1;
 }
 
-function drawNode(p, parent, kids) {
+function drawNode(p, parent, kids, loopColour) {
   const { x, y } = pos.get(p.ID);
   const g = GENDER[p.Gender];
   const dead = p.Alive === 'FALSE';
   const hidden = neighbours(p.ID, kids).filter((n) => !pos.has(n)).length;
-  const cls = ['node', dead && 'dead', p.ID === ego && 'ego', pathIds.has(p.ID) && 'onpath', hidden && 'more'].filter(Boolean).join(' ');
+  const cls = ['node', dead && 'dead', p.ID === ego && 'ego', pathIds.has(p.ID) && 'onpath', hidden && 'more',
+    loopColour && 'inloop'].filter(Boolean).join(' ');
   const n = svg('g', { class: cls, 'data-id': p.ID, transform: `translate(${x - W / 2},${y})` }, parent);
   svg('title', {}, n).textContent = `${label(p)} — ${g.label}${dead ? ', deceased' : ''}`;
-  svg('rect', { class: 'card', width: W, height: H, rx: 10 }, n);
+  svg('rect', { class: 'card', width: W, height: H, rx: 10, ...(loopColour ? { style: `stroke:${loopColour}` } : {}) }, n);
   svg('rect', { class: 'bar', x: 0, y: 8, width: 5, height: H - 16, rx: 2.5, fill: g.color }, n);
   const url = photoUrl(p);
   if (url) {
@@ -548,7 +706,20 @@ function drawNode(p, parent, kids) {
   }
 }
 
+/*
+ * edgeGeom: union key ("u:<ids joined by +>", same as findLoops) -> where its lines are:
+ *   routes: person -> points from their card to the children's bus line
+ *   spouse: { from, pts } the spouse line between the two partners
+ */
+let edgeGeom = new Map();
+const geomFor = (ids) => {
+  const k = 'u:' + [...ids].sort(cmpId).join('+');
+  if (!edgeGeom.has(k)) edgeGeom.set(k, { routes: new Map(), spouse: null });
+  return edgeGeom.get(k);
+};
+
 function drawEdges(parent, vis) {
+  edgeGeom = new Map();
   // parent -> children, grouped by the exact parent pair
   const groups = new Map();
   for (const c of people.values()) {
@@ -568,12 +739,22 @@ function drawEdges(parent, vis) {
     const [a, b] = grp.parents;
     const isCouple = b && spousesOf(people.get(a)).some((s) => s.id === b);
     const onPath = grp.kids.some((k) => pathIds.has(k)) && grp.parents.some((p) => pathIds.has(p));
+    const geo = geomFor(grp.parents);
     if (isCouple && adjacent(a, b)) {
-      const pa = pos.get(a), pb = pos.get(b);
-      drops.push({ x: (pa.x + pb.x) / 2, y: pa.y + H / 2 });
+      const pa = pos.get(a), pb = pos.get(b), mx = (pa.x + pb.x) / 2, my = pa.y + H / 2;
+      drops.push({ x: mx, y: my });
+      for (const id of grp.parents) {
+        const p = pos.get(id), side = p.x < mx ? p.x + W / 2 : p.x - W / 2;
+        geo.routes.set(id, [[side, my], [mx, my], [mx, busY]]);
+      }
     } else {
-      grp.parents.forEach((id) => { const p = pos.get(id); drops.push({ x: p.x, y: p.y + H }); });
+      grp.parents.forEach((id) => {
+        const p = pos.get(id);
+        drops.push({ x: p.x, y: p.y + H });
+        geo.routes.set(id, [[p.x, p.y + H], [p.x, busY]]);
+      });
     }
+    grp.kids.forEach((k) => { const p = pos.get(k); geo.routes.set(k, [[p.x, p.y], [p.x, busY]]); });
     const xs = [...drops.map((d) => d.x), ...grp.kids.map((k) => pos.get(k).x)];
     let d = drops.map((dr) => `M${dr.x},${dr.y}V${busY}`).join('');
     d += `M${Math.min(...xs)},${busY}H${Math.max(...xs)}`;
@@ -583,17 +764,25 @@ function drawEdges(parent, vis) {
   // spouses
   for (const [a, b, status] of spousePairs(vis)) {
     const pa = pos.get(a), pb = pos.get(b);
-    let d, lx, ly;
+    let d, lx, ly, pts;
     if (adjacent(a, b)) {
-      const [l, r] = pa.x < pb.x ? [pa, pb] : [pb, pa];
-      d = `M${l.x + W / 2},${l.y + H / 2}H${r.x - W / 2}`;
-      lx = (l.x + r.x) / 2; ly = l.y + H / 2 - 6;
+      const sa = pa.x < pb.x ? pa.x + W / 2 : pa.x - W / 2, sb = pb.x < pa.x ? pb.x + W / 2 : pb.x - W / 2;
+      d = `M${sa},${pa.y + H / 2}H${sb}`;
+      pts = [[sa, pa.y + H / 2], [sb, pb.y + H / 2]];
+      lx = (pa.x + pb.x) / 2; ly = pa.y + H / 2 - 6;
     } else {
       // not side by side (e.g. second spouse elsewhere, or different rows): arc over the top
       const lift = 30 + Math.abs(pa.x - pb.x) * 0.08;
       d = `M${pa.x},${pa.y}C${pa.x},${pa.y - lift} ${pb.x},${pb.y - lift} ${pb.x},${pb.y}`;
+      pts = [];
+      for (let t = 0; t <= 1.0001; t += 1 / 16) {   // sample the same curve for loop outlines
+        const u = 1 - t;
+        pts.push([u * u * u * pa.x + 3 * u * u * t * pa.x + 3 * u * t * t * pb.x + t * t * t * pb.x,
+          u * u * u * pa.y + 3 * u * u * t * (pa.y - lift) + 3 * u * t * t * (pb.y - lift) + t * t * t * pb.y]);
+      }
       lx = (pa.x + pb.x) / 2; ly = Math.min(pa.y, pb.y) - lift * 0.75 - 4;
     }
+    geomFor([a, b]).spouse = { from: a, pts };
     svg('path', { class: 'edge spouse ' + status + (pathIds.has(a) && pathIds.has(b) ? ' onpath' : ''), d }, parent);
     if (status === 'ex') svg('text', { class: 'edge-label', x: lx, y: ly }, parent).textContent = 'ex';
   }
@@ -605,11 +794,15 @@ function render() {
   computeLayout(vis);
   const kids = kidsIndex();
   const edges = $('#edges'), nodes = $('#nodes');
-  edges.replaceChildren(); nodes.replaceChildren();
-  drawEdges(edges, vis);
-  [...people.values()].filter((p) => pos.has(p.ID)).forEach((p) => drawNode(p, nodes, kids));
+  edges.replaceChildren(); nodes.replaceChildren(); $('#loops').replaceChildren(); $('#loop-lines').replaceChildren();
+  loops = findLoops();
+  drawEdges(edges, vis);                        // records line geometry used by the loops
+  drawLoops($('#loops'), $('#loop-lines'));
+  const lc = loopColours();
+  [...people.values()].filter((p) => pos.has(p.ID)).forEach((p) => drawNode(p, nodes, kids, lc.get(p.ID)));
   $('#empty').hidden = people.size > 0;
   $('#count').textContent = `${pos.size} of ${people.size} shown`;
+  $('#loop-count').textContent = `(${loops.length})`;
   applyView();
   refreshSearch();
 }
@@ -630,6 +823,17 @@ function fit() {
   const ps = [...pos.values()];
   const x0 = Math.min(...ps.map((p) => p.x)) - W / 2, x1 = Math.max(...ps.map((p) => p.x)) + W / 2;
   const y0 = Math.min(...ps.map((p) => p.y)) - 60, y1 = Math.max(...ps.map((p) => p.y)) + H;
+  const r = canvas.getBoundingClientRect();
+  view.k = Math.min(1.2, Math.max(0.15, Math.min(r.width / (x1 - x0), r.height / (y1 - y0)) * 0.9));
+  view.x = r.width / 2 - ((x0 + x1) / 2) * view.k;
+  view.y = r.height / 2 - ((y0 + y1) / 2) * view.k;
+  applyView();
+}
+function fitTo(ids) {
+  const ps = ids.map((id) => pos.get(id)).filter(Boolean);
+  if (!ps.length) return;
+  const x0 = Math.min(...ps.map((p) => p.x)) - W, x1 = Math.max(...ps.map((p) => p.x)) + W;
+  const y0 = Math.min(...ps.map((p) => p.y)) - 80, y1 = Math.max(...ps.map((p) => p.y)) + H + 60;
   const r = canvas.getBoundingClientRect();
   view.k = Math.min(1.2, Math.max(0.15, Math.min(r.width / (x1 - x0), r.height / (y1 - y0)) * 0.9));
   view.x = r.width / 2 - ((x0 + x1) / 2) * view.k;
@@ -1134,6 +1338,14 @@ $('#depth').addEventListener('change', (e) => {
 });
 $('#rel-target').addEventListener('change', (e) => { const id = idFromLabel(e.target.value); if (id) showRelation(id); });
 $('#rel-clear').onclick = () => { pathIds = new Set(); $('#rel-target').value = ''; $('#rel-out').replaceChildren(); render(); };
+$('#show-loops').checked = showLoops;
+$('#show-loops').addEventListener('change', (e) => {
+  showLoops = e.target.checked; localStorage.setItem('nyg.loops', showLoops ? '1' : '0');
+  if (!showLoops) { loopIdx = -1; $('#loop-info').textContent = ''; }
+  render();
+});
+$('#loop-prev').onclick = () => goToLoop(-1);
+$('#loop-next').onclick = () => goToLoop(1);
 $('#btn-expand-all').onclick = () => { collapsed.clear(); localStorage.setItem('nyg.collapsed', '[]'); render(); };
 
 /* ---------------- search ---------------- */
