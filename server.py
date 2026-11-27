@@ -17,7 +17,9 @@ from urllib.parse import unquote, urlparse
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(ROOT, "web")
 DATA_DIR = os.path.join(ROOT, "data")
-CSV_PATH = os.path.join(DATA_DIR, "people.csv")
+# The database file is chosen with --csv (default: the anonymised dev copy).
+# Backups go to a "backups" folder next to whichever CSV is in use.
+CSV_PATH = os.path.join(DATA_DIR, "anon_people.csv")
 PHOTO_DIR = os.path.join(DATA_DIR, "photos")
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 
@@ -45,7 +47,7 @@ def atomic_write(path, data):
 
 
 def backup_csv():
-    """Copy the current CSV into data/backups/ and keep only the newest MAX_BACKUPS."""
+    """Copy the current CSV into BACKUP_DIR and keep only the newest MAX_BACKUPS."""
     if not os.path.exists(CSV_PATH):
         return
     os.makedirs(BACKUP_DIR, exist_ok=True)
@@ -138,12 +140,18 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
+    global CSV_PATH, BACKUP_DIR
     parser = argparse.ArgumentParser(description="Family tree local server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--csv", default=CSV_PATH,
+                        help="database file (default: data/anon_people.csv; real data: private/people.csv)")
     args = parser.parse_args()
+    CSV_PATH = os.path.abspath(args.csv)
+    BACKUP_DIR = os.path.join(os.path.dirname(CSV_PATH), "backups")
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"Family tree running at http://{args.host}:{args.port}  (Ctrl+C to stop)")
+    print(f"Naan Yaaru Gotta running at http://{args.host}:{args.port}  (Ctrl+C to stop)")
+    print(f"Database: {os.path.relpath(CSV_PATH, ROOT)}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

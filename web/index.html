@@ -11,6 +11,19 @@
     <h1>Naan Yaaru Gotta <span class="kn" lang="kn">(ನಾನ್ ಯಾರು ಗೊತ್ತಾ)</span></h1>
     <input id="search" list="names" placeholder="Find a person…" autocomplete="off">
     <datalist id="names"></datalist>
+    <div class="egobox">
+      <label for="ego">Ego</label>
+      <input id="ego" list="names" placeholder="Choose ego…" autocomplete="off">
+      <button id="ego-clear" type="button" title="Clear ego (show whole tree)">×</button>
+      <label for="depth">within</label>
+      <select id="depth" title="Show relatives up to this many links (parent, child or spouse) from the ego">
+        <option value="1">1 step</option><option value="2">2 steps</option><option value="3">3 steps</option>
+        <option value="4">4 steps</option><option value="5">5 steps</option><option value="6">6 steps</option>
+        <option value="8">8 steps</option><option value="all">everyone</option>
+      </select>
+      <span id="count"></span>
+    </div>
+    <button id="btn-expand-all" type="button" title="Expand all collapsed branches">Expand all</button>
     <button id="btn-add" type="button">+ Person</button>
     <div class="zoom">
       <button id="btn-zoom-out" type="button" title="Zoom out">−</button>
@@ -44,7 +57,13 @@
       <button id="btn-add-first" type="button">Add the first person</button>
     </div>
     <div id="error" hidden></div>
-    <p class="hint">Drag to pan · scroll or pinch to zoom · click a person for options</p>
+    <p class="hint">Drag to pan · scroll or pinch to zoom · click a person for options · +N = relatives not shown</p>
+    <aside id="relpanel" hidden>
+      <h3>Relationship to ego</h3>
+      <input id="rel-target" list="names" placeholder="Pick a person…" autocomplete="off">
+      <div id="rel-out"></div>
+      <button id="rel-clear" type="button">Clear</button>
+    </aside>
   </main>
 
   <div id="menu" class="menu" hidden></div>

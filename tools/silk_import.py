@@ -3,9 +3,9 @@
 
     python tools/silk_import.py data/kannada_geneology_2.silk
 
-Writes, next to the input:
-  <name>.json        individuals + families extracted from the .silk file
-  people.csv         the app database (overwrites; the previous one is backed up)
+Writes:
+  <name>.json            next to the input: individuals + families from the .silk file
+  private/people.csv     the real database (overwrites; previous one backed up to private/backups/)
 
 Prints counts only, never names or dates (the source data is private).
 
@@ -131,16 +131,17 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     src = os.path.abspath(sys.argv[1])
-    out_dir = os.path.dirname(src)
     data = extract(src)
     json_path = os.path.splitext(src)[0] + ".json"
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
 
     rows, stats = to_rows(data)
-    csv_path = os.path.join(out_dir, "people.csv")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    csv_path = os.path.join(root, "private", "people.csv")
+    os.makedirs(os.path.dirname(csv_path), exist_ok=True)
     if os.path.exists(csv_path):
-        bdir = os.path.join(out_dir, "backups")
+        bdir = os.path.join(root, "private", "backups")
         os.makedirs(bdir, exist_ok=True)
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         shutil.copy2(csv_path, os.path.join(bdir, f"people-before-import-{stamp}.csv"))
@@ -149,7 +150,7 @@ def main():
         w.writeheader()
         w.writerows(rows)
 
-    print(f"wrote {os.path.basename(json_path)} and people.csv")
+    print(f"wrote {os.path.basename(json_path)} and private/people.csv")
     for k, v in stats.items():
         print(f"  {k}: {v}")
 

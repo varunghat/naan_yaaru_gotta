@@ -7,3 +7,5 @@ data/backups/
 data/*.json
 data/people.csv
 data/photos/
+private/
+data/anon_people.csv

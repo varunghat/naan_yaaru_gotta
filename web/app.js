@@ -6,9 +6,9 @@
    ====================================================================== */
 
 const COLS = ['ID', 'Name', 'Gender', 'Mother', 'Father', 'Spouse', 'Children', 'DOB', 'DOD', 'Alive', 'Photo'];
-const W = 190, H = 64;               // node card size
-const COUPLE_GAP = 40;               // gap between spouses in a row
-const CLUSTER_GAP = 50;              // gap between unrelated groups in a row
+const W = 170, H = 64;               // node card size
+const COUPLE_GAP = 30;               // gap between spouses in a row
+const CLUSTER_GAP = 36;              // gap between unrelated groups in a row
 const ROW_GAP = 120;                 // vertical gap between generations
 const GENDER = {
   M:   { color: '#2563eb', sym: '♂', label: 'Male' },
@@ -20,7 +20,11 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const DATE_RE = /^(UNK|\d{4}(-\d{2}(-\d{2})?)?)?$/;
 
 let people = new Map();             // ID -> row object (all values are strings)
-let pos = new Map();                // ID -> {x (center), y (top)}
+let pos = new Map();                // ID -> {x (center), y (top)}  (visible people only)
+let ego = localStorage.getItem('nyg.ego') || '';
+let depth = localStorage.getItem('nyg.depth') || '3';   // '1'..'8' or 'all'
+const collapsed = new Set(JSON.parse(localStorage.getItem('nyg.collapsed') || '[]'));
+let pathIds = new Set();            // highlighted relationship path
 const view = { x: 40, y: 40, k: 1 };
 const photoVer = {};
 const loadTime = Date.now();
@@ -171,15 +175,216 @@ function normalize(fromLoad = false) {
   }
 }
 
-function spousePairs() {
+function spousePairs(vis = null) {
   const out = [], seen = new Set();
   for (const p of people.values()) {
     for (const s of spousesOf(p)) {
       const key = [p.ID, s.id].sort().join('|');
-      if (!seen.has(key)) { seen.add(key); out.push([p.ID, s.id, s.status]); }
+      if (seen.has(key) || (vis && (!vis.has(p.ID) || !vis.has(s.id)))) continue;
+      seen.add(key); out.push([p.ID, s.id, s.status]);
     }
   }
   return out;
+}
+
+/* ---------------- visibility: ego neighbourhood + collapsed branches ---------------- */
+
+function kidsIndex() {
+  const kids = new Map([...people.keys()].map((id) => [id, []]));
+  for (const c of people.values()) parentsOf(c).forEach((p) => kids.get(p).push(c.ID));
+  return kids;
+}
+function neighbours(id, kids) {
+  const p = people.get(id);
+  return [...parentsOf(p), ...kids.get(id), ...spousesOf(p).map((s) => s.id)];
+}
+
+/** Set of IDs to draw, or null for everyone. */
+function visibleSet() {
+  const kids = kidsIndex();
+  let vis = null;
+  if (ego && people.has(ego) && depth !== 'all') {
+    // everyone within `depth` steps of ego (step = parent, child or spouse link)
+    vis = new Set([ego]);
+    let frontier = [ego];
+    for (let d = 0; d < +depth; d++) {
+      const next = [];
+      for (const id of frontier) for (const n of neighbours(id, kids)) if (!vis.has(n)) { vis.add(n); next.push(n); }
+      frontier = next;
+    }
+  }
+  if (collapsed.size) {
+    vis = vis || new Set(people.keys());
+    const hide = new Set();
+    for (const c of collapsed) {
+      if (!vis.has(c)) continue;
+      const stack = [...(kids.get(c) || [])];
+      while (stack.length) {
+        const x = stack.pop();
+        if (hide.has(x) || x === ego) continue;
+        hide.add(x); stack.push(...kids.get(x));
+      }
+    }
+    hide.forEach((x) => vis.delete(x));
+    // drop people left floating (e.g. spouses who married into a hidden branch)
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const id of vis) {
+        if (id === ego) continue;
+        const ns = neighbours(id, kids);
+        if (ns.length && ns.some((n) => hide.has(n)) && !ns.some((n) => vis.has(n))) { vis.delete(id); hide.add(id); changed = true; }
+      }
+    }
+  }
+  return vis;
+}
+
+/* ---------------- relationships ---------------- */
+
+const G = (p, m, f, n) => (p.Gender === 'M' ? m : p.Gender === 'F' ? f : n);
+const ORD = ['zeroth', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+const ordinal = (n) => ORD[n] || `${n}th`;
+const removed = (n) => (['', 'once', 'twice', 'thrice'][n] || `${n} times`) + ' removed';
+const greats = (n) => 'great-'.repeat(Math.max(0, n));
+
+/** Every upward line from id: Map ancestor -> [array of people strictly between]. */
+function upPaths(id, limit = 5000) {
+  const out = new Map([[id, [[]]]]);
+  let count = 0;
+  const walk = (x, between) => {
+    for (const p of parentsOf(people.get(x))) {
+      if (between.includes(p) || p === id || ++count > limit) continue;
+      if (!out.has(p)) out.set(p, []);
+      out.get(p).push(between);
+      walk(p, [...between, p]);
+    }
+  };
+  walk(id, []);
+  return out;
+}
+
+/**
+ * Blood relationships of b to a: [{up, down, half, via:[ancestor ids]}] closest first.
+ * A common ancestor c counts when some line a→c and some line b→c share no one but c,
+ * so marriages inside the family show every distinct relationship (e.g. uncle AND cousin).
+ */
+function bloodRelations(a, b) {
+  const A = upPaths(a), B = upPaths(b);
+  const groups = new Map();
+  for (const [c, linesA] of A) {
+    const linesB = B.get(c);
+    if (!linesB) continue;
+    const found = new Set();
+    for (const la of linesA) {
+      for (const lb of linesB) {
+        if (la.some((x) => lb.includes(x)) || la.includes(b) || lb.includes(a)) continue;
+        const key = `${la.length + (c === a ? 0 : 1)},${lb.length + (c === b ? 0 : 1)}`;
+        if (found.has(key)) continue;
+        found.add(key);
+        const [up, down] = key.split(',').map(Number);
+        if (!groups.has(key)) {
+          const ids = [a, ...la, ...(c === a || c === b ? [] : [c]), ...[...lb].reverse(), b].filter((x, i, arr) => arr.indexOf(x) === i);
+          groups.set(key, { up, down, via: [], ids });
+        }
+        groups.get(key).via.push(c);
+      }
+    }
+  }
+  const out = [...groups.values()].sort((x, y) => x.up + x.down - (y.up + y.down) || x.up - y.up);
+  for (const r of out) {
+    if (r.up === 0 || r.down === 0 || r.via.length > 1) { r.half = false; continue; }
+    if (r.up === 1 && r.down === 1) {
+      // siblings: half only if both have two known parents and just one is shared
+      const pa = people.get(a), pb = people.get(b);
+      r.half = [pa.Mother, pa.Father, pb.Mother, pb.Father].every((x) => x !== 'UNK');
+    } else {
+      r.half = spousesOf(people.get(r.via[0])).length > 1;
+    }
+  }
+  return out;
+}
+
+function bloodTerm({ up, down, half }, b) {
+  const h = half ? 'half-' : '';
+  if (up === 0 && down === 0) return 'self';
+  if (up === 0) return down === 1 ? G(b, 'son', 'daughter', 'child') : greats(down - 2) + 'grand' + G(b, 'son', 'daughter', 'child');
+  if (down === 0) return up === 1 ? G(b, 'father', 'mother', 'parent') : greats(up - 2) + 'grand' + G(b, 'father', 'mother', 'parent');
+  if (up === 1 && down === 1) return h + G(b, 'brother', 'sister', 'sibling');
+  if (up === 1) return h + greats(down - 2) + G(b, 'nephew', 'niece', 'nibling');
+  if (down === 1) return h + greats(up - 2) + G(b, 'uncle', 'aunt', 'parent\'s sibling');
+  const rem = Math.abs(up - down);
+  return `${h}${ordinal(Math.min(up, down) - 1)} cousin${rem ? ' ' + removed(rem) : ''}`;
+}
+
+/** Shortest chain of parent/child/spouse links from a to b: {ids, words}. */
+function relationPath(a, b) {
+  const kids = kidsIndex(), prev = new Map([[a, null]]), q = [a];
+  while (q.length && !prev.has(b)) {
+    const x = q.shift();
+    for (const n of neighbours(x, kids)) if (!prev.has(n)) { prev.set(n, x); q.push(n); }
+  }
+  if (!prev.has(b)) return null;
+  const ids = [];
+  for (let x = b; x != null; x = prev.get(x)) ids.unshift(x);
+  return { ids, words: pathWords(ids) };
+}
+
+function pathWords(ids) {
+  const words = [];
+  for (let i = 1; i < ids.length; i++) {
+    const from = people.get(ids[i - 1]), to = people.get(ids[i]);
+    if (from.Mother === to.ID || from.Father === to.ID) words.push(G(to, 'father', 'mother', 'parent'));
+    else if (to.Mother === from.ID || to.Father === from.ID) words.push(G(to, 'son', 'daughter', 'child'));
+    else {
+      const ex = spousesOf(from).find((s) => s.id === to.ID)?.status === 'ex' ? 'ex-' : '';
+      words.push(ex + G(to, 'husband', 'wife', 'spouse'));
+    }
+  }
+  return words;
+}
+
+/** Describe how b is related to a. */
+function describeRelation(a, b) {
+  const pa = people.get(a), pb = people.get(b);
+  const path = relationPath(a, b);
+  const res = { terms: [], path };
+  if (a === b) { res.terms.push('the same person'); return res; }
+  const blood = bloodRelations(a, b);
+  blood.forEach((r) => res.terms.push(bloodTerm(r, pb)));
+  if (blood.length && !spousesOf(pa).some((s) => s.id === b)) res.path = { ids: blood[0].ids, words: pathWords(blood[0].ids) };
+
+  // by marriage
+  const sp = spousesOf(pa).find((s) => s.id === b);
+  if (sp) res.terms.unshift((sp.status === 'ex' ? 'ex-' : '') + G(pb, 'husband', 'wife', 'spouse'));
+  if (!res.terms.length) {
+    let best = null;
+    const consider = (dist, text) => { if (!best || dist < best.dist) best = { dist, text }; };
+    for (const s of spousesOf(pa)) {        // b is a blood relative of a's spouse
+      const r = bloodRelations(s.id, b)[0];
+      if (!r) continue;
+      const t = bloodTerm(r, pb), dist = r.up + r.down;
+      if (r.up === 1 && r.down === 0) consider(dist, G(pb, 'father', 'mother', 'parent') + '-in-law');
+      else if (r.up === 1 && r.down === 1) consider(dist, G(pb, 'brother', 'sister', 'sibling') + '-in-law');
+      else if (r.up === 0 && r.down === 1) consider(dist, 'step' + G(pb, 'son', 'daughter', 'child'));
+      else consider(dist, `${G(people.get(s.id), 'husband', 'wife', 'spouse')}'s ${t}`);
+    }
+    for (const s of spousesOf(pb)) {        // b is the spouse of a's blood relative
+      const r = bloodRelations(a, s.id)[0];
+      if (!r) continue;
+      const t = bloodTerm(r, people.get(s.id)), dist = r.up + r.down;
+      if (r.up === 0 && r.down === 1) consider(dist, G(pb, 'son', 'daughter', 'child') + '-in-law');
+      else if (r.up === 1 && r.down === 1) consider(dist, G(pb, 'brother', 'sister', 'sibling') + '-in-law');
+      else if (r.up === 1 && r.down === 0) consider(dist, 'step' + G(pb, 'father', 'mother', 'parent'));
+      else if (r.down === 1 && r.up >= 2) consider(dist, greats(r.up - 2) + G(pb, 'uncle', 'aunt', 'parent\'s sibling') + ' (by marriage)');
+      else consider(dist, `${t}'s ${G(pb, 'husband', 'wife', 'spouse')}`);
+    }
+    if (best) res.terms.push(best.text);
+  }
+  if (!res.terms.length && path) res.terms.push(path.words.join("'s "));   // e.g. "son's wife's mother"
+  res.connected = !!path;
+  if (!res.terms.length) res.terms.push('not connected in this tree');
+  return res;
 }
 
 /* ---------------- layout ----------------
@@ -191,7 +396,7 @@ function spousePairs() {
 
 function orderCluster(members) {
   if (members.length === 1) return members;
-  const set = new Set(members);
+  const set = new Set(members);  // spouses outside this cluster are ignored
   const sp = (id) => spousesOf(people.get(id)).filter((s) => set.has(s.id));
   const center = [...members].sort((a, b) => sp(b).length - sp(a).length || cmpId(a, b))[0];
   const out = [center], placed = new Set([center]), queue = [center];
@@ -209,14 +414,14 @@ function orderCluster(members) {
   return out;
 }
 
-function computeLayout() {
+function computeLayout(vis) {
   pos = new Map();
-  const ids = [...people.keys()].sort(cmpId);
+  const ids = [...people.keys()].filter((id) => !vis || vis.has(id)).sort(cmpId);
   if (!ids.length) return;
-  const par = (id) => parentsOf(people.get(id));
+  const par = (id) => parentsOf(people.get(id)).filter((p) => !vis || vis.has(p));
   const kids = new Map(ids.map((i) => [i, []]));
   ids.forEach((c) => par(c).forEach((p) => kids.get(p).push(c)));
-  const pairs = spousePairs();
+  const pairs = spousePairs(vis);
 
   // 1. generations (iterative relaxation; capped so bad data can't loop forever)
   const gen = new Map(ids.map((i) => [i, 0]));
@@ -312,11 +517,13 @@ function adjacent(a, b) {
   return pa.y === pb.y && Math.abs(Math.abs(pa.x - pb.x) - (W + COUPLE_GAP)) < 1;
 }
 
-function drawNode(p, parent) {
+function drawNode(p, parent, kids) {
   const { x, y } = pos.get(p.ID);
   const g = GENDER[p.Gender];
   const dead = p.Alive === 'FALSE';
-  const n = svg('g', { class: 'node' + (dead ? ' dead' : ''), 'data-id': p.ID, transform: `translate(${x - W / 2},${y})` }, parent);
+  const hidden = neighbours(p.ID, kids).filter((n) => !pos.has(n)).length;
+  const cls = ['node', dead && 'dead', p.ID === ego && 'ego', pathIds.has(p.ID) && 'onpath', hidden && 'more'].filter(Boolean).join(' ');
+  const n = svg('g', { class: cls, 'data-id': p.ID, transform: `translate(${x - W / 2},${y})` }, parent);
   svg('title', {}, n).textContent = `${label(p)} — ${g.label}${dead ? ', deceased' : ''}`;
   svg('rect', { class: 'card', width: W, height: H, rx: 10 }, n);
   svg('rect', { class: 'bar', x: 0, y: 8, width: 5, height: H - 16, rx: 2.5, fill: g.color }, n);
@@ -329,18 +536,24 @@ function drawNode(p, parent) {
     svg('text', { class: 'initials', x: 37, y: H / 2 }, n).textContent = initials(p);
   }
   let name = dispName(p);
-  if (name.length > 15) name = name.slice(0, 14) + '…';
+  if (name.length > 13) name = name.slice(0, 12) + '…';
   svg('text', { class: 'name' + (p.Name === 'UNK' ? ' unk' : ''), x: 70, y: 28 }, n).textContent = name + (dead ? ' 💀' : '');
   svg('text', { class: 'sub', x: 70, y: 47 }, n).textContent = [lifespan(p), p.ID].filter(Boolean).join(' · ');
   svg('circle', { cx: W - 14, cy: 14, r: 9, fill: g.color }, n);
   svg('text', { class: 'badge-text', x: W - 14, y: 14.5 }, n).textContent = g.sym;
+  if (p.ID === ego) svg('text', { class: 'ego-tag', x: W / 2, y: -8 }, n).textContent = 'EGO';
+  if (hidden) {
+    svg('title', {}, svg('text', { class: 'more-tag', x: W - 8, y: H - 8 }, n)).textContent = `${hidden} hidden relative(s): click → "Centre on this person" or raise the depth`;
+    n.lastChild.prepend(`+${hidden}`);
+  }
 }
 
-function drawEdges(parent) {
+function drawEdges(parent, vis) {
   // parent -> children, grouped by the exact parent pair
   const groups = new Map();
   for (const c of people.values()) {
-    const ps = parentsOf(c).sort(cmpId);
+    if (!pos.has(c.ID)) continue;
+    const ps = parentsOf(c).filter((p) => pos.has(p)).sort(cmpId);
     if (!ps.length) continue;
     const key = ps.join('|');
     if (!groups.has(key)) groups.set(key, { parents: ps, kids: [] });
@@ -354,6 +567,7 @@ function drawEdges(parent) {
     const drops = [];
     const [a, b] = grp.parents;
     const isCouple = b && spousesOf(people.get(a)).some((s) => s.id === b);
+    const onPath = grp.kids.some((k) => pathIds.has(k)) && grp.parents.some((p) => pathIds.has(p));
     if (isCouple && adjacent(a, b)) {
       const pa = pos.get(a), pb = pos.get(b);
       drops.push({ x: (pa.x + pb.x) / 2, y: pa.y + H / 2 });
@@ -364,10 +578,10 @@ function drawEdges(parent) {
     let d = drops.map((dr) => `M${dr.x},${dr.y}V${busY}`).join('');
     d += `M${Math.min(...xs)},${busY}H${Math.max(...xs)}`;
     grp.kids.forEach((k) => { const p = pos.get(k); d += `M${p.x},${busY}V${p.y}`; });
-    svg('path', { class: 'edge child', d }, parent);
+    svg('path', { class: 'edge child' + (onPath ? ' onpath' : ''), d }, parent);
   }
   // spouses
-  for (const [a, b, status] of spousePairs()) {
+  for (const [a, b, status] of spousePairs(vis)) {
     const pa = pos.get(a), pb = pos.get(b);
     let d, lx, ly;
     if (adjacent(a, b)) {
@@ -380,18 +594,22 @@ function drawEdges(parent) {
       d = `M${pa.x},${pa.y}C${pa.x},${pa.y - lift} ${pb.x},${pb.y - lift} ${pb.x},${pb.y}`;
       lx = (pa.x + pb.x) / 2; ly = Math.min(pa.y, pb.y) - lift * 0.75 - 4;
     }
-    svg('path', { class: 'edge spouse ' + status, d }, parent);
+    svg('path', { class: 'edge spouse ' + status + (pathIds.has(a) && pathIds.has(b) ? ' onpath' : ''), d }, parent);
     if (status === 'ex') svg('text', { class: 'edge-label', x: lx, y: ly }, parent).textContent = 'ex';
   }
 }
 
 function render() {
-  computeLayout();
+  if (ego && !people.has(ego)) setEgo('');
+  const vis = visibleSet();
+  computeLayout(vis);
+  const kids = kidsIndex();
   const edges = $('#edges'), nodes = $('#nodes');
   edges.replaceChildren(); nodes.replaceChildren();
-  drawEdges(edges);
-  [...people.values()].forEach((p) => drawNode(p, nodes));
+  drawEdges(edges, vis);
+  [...people.values()].filter((p) => pos.has(p.ID)).forEach((p) => drawNode(p, nodes, kids));
   $('#empty').hidden = people.size > 0;
+  $('#count').textContent = `${pos.size} of ${people.size} shown`;
   applyView();
   refreshSearch();
 }
@@ -507,8 +725,16 @@ function showMenu(id, cx, cy) {
   const m = $('#menu');
   const hasFreeParent = p.Mother === 'UNK' || p.Father === 'UNK';
   const item = (text, fn, disabled = false) => h('button', { type: 'button', disabled, onclick: () => { hideMenu(); fn(p); } }, text);
+  const relLine = ego && ego !== id && people.has(ego)
+    ? h('p', { class: 'menu-rel' }, (() => { const r = describeRelation(ego, id); return r.connected ? `Ego's ${r.terms[0]}` : 'Not connected to ego'; })()) : null;
+  const hasKids = childrenOf(id).length > 0;
   m.replaceChildren(
     h('h3', {}, label(p)),
+    relLine,
+    item(id === ego ? 'This is the ego' : 'Make ego (centre tree here)', () => { setEgo(id); render(); centerOn(id); }, id === ego),
+    ego && ego !== id ? item('Show relation to ego', () => showRelation(id)) : null,
+    hasKids ? item(collapsed.has(id) ? 'Expand descendants' : 'Collapse descendants', () => toggleCollapse(id)) : null,
+    h('hr'),
     item('Edit details…', actEdit),
     h('hr'),
     item('Add parent…', actAddParent, !hasFreeParent),
@@ -849,6 +1075,67 @@ function actAddStandalone() {
   });
 }
 
+/* ---------------- ego, depth, collapse, relationship panel ---------------- */
+
+function setEgo(id) {
+  ego = id || '';
+  localStorage.setItem('nyg.ego', ego);
+  pathIds = new Set();
+  $('#ego').value = ego && people.has(ego) ? label(people.get(ego)) : '';
+  $('#relpanel').hidden = !ego;
+  $('#rel-target').value = '';
+  $('#rel-out').replaceChildren();
+}
+
+function toggleCollapse(id) {
+  if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+  localStorage.setItem('nyg.collapsed', JSON.stringify([...collapsed]));
+  render();
+}
+
+function showRelation(id) {
+  if (!ego || !people.has(id)) return;
+  const r = describeRelation(ego, id);
+  const target = people.get(id);
+  $('#relpanel').hidden = false;
+  $('#rel-target').value = label(target);
+  const out = $('#rel-out');
+  out.replaceChildren(
+    r.connected
+      ? h('p', { class: 'rel-main' }, h('b', {}, label(target)), " is ego's ", h('b', {}, r.terms[0]))
+      : h('p', { class: 'rel-main' }, h('b', {}, label(target)), ' is not connected to ego in this tree'),
+    r.terms.length > 1 ? h('p', {}, 'Also: ' + r.terms.slice(1).join('; ')) : null,
+    r.path && r.path.words.length ? h('p', { class: 'rel-path' }, 'Path: ego → ' + r.path.words.join(' → ')) : null,
+  );
+  pathIds = new Set(r.path ? r.path.ids : []);
+  // make sure the whole path is on screen
+  if (r.path && r.path.ids.some((x) => !pos.has(x)) && depth !== 'all') {
+    depth = String(Math.min(8, Math.max(+depth, r.path.ids.length - 1)));
+    if (r.path.ids.length - 1 > 8) depth = 'all';
+    $('#depth').value = depth; localStorage.setItem('nyg.depth', depth);
+  }
+  render();
+}
+
+function idFromLabel(v) {
+  const m = /\(([^()]+)\)\s*$/.exec(v || '');
+  return m && people.has(m[1]) ? m[1] : (people.has((v || '').trim()) ? v.trim() : null);
+}
+
+$('#ego').addEventListener('change', (e) => {
+  const id = idFromLabel(e.target.value);
+  if (id) { setEgo(id); render(); centerOn(id); }
+});
+$('#ego-clear').onclick = () => { setEgo(''); render(); fit(); };
+$('#depth').value = depth;
+$('#depth').addEventListener('change', (e) => {
+  depth = e.target.value; localStorage.setItem('nyg.depth', depth);
+  render(); if (ego) centerOn(ego); else fit();
+});
+$('#rel-target').addEventListener('change', (e) => { const id = idFromLabel(e.target.value); if (id) showRelation(id); });
+$('#rel-clear').onclick = () => { pathIds = new Set(); $('#rel-target').value = ''; $('#rel-out').replaceChildren(); render(); };
+$('#btn-expand-all').onclick = () => { collapsed.clear(); localStorage.setItem('nyg.collapsed', '[]'); render(); };
+
 /* ---------------- search ---------------- */
 
 function refreshSearch() {
@@ -856,8 +1143,10 @@ function refreshSearch() {
   dl.replaceChildren(...[...people.values()].map((p) => h('option', { value: label(p) })));
 }
 $('#search').addEventListener('change', (e) => {
-  const m = /\(([^()]+)\)\s*$/.exec(e.target.value);
-  if (m && people.has(m[1])) { centerOn(m[1]); e.target.value = ''; }
+  const id = idFromLabel(e.target.value);
+  if (!id) return;
+  if (!pos.has(id)) { setEgo(id); render(); }   // not on screen: re-centre the tree on them
+  centerOn(id); e.target.value = '';
 });
 
 /* ---------------- boot ---------------- */
@@ -879,6 +1168,7 @@ $('#btn-zoom-out').onclick = () => zoomCenter(0.8);
     box.hidden = false;
     return;
   }
+  setEgo(people.has(ego) ? ego : '');
   render();
-  fit();
+  if (ego) centerOn(ego); else fit();
 })();

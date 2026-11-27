@@ -75,6 +75,28 @@ button.danger { color: #b91c1c; }
 .node.dead .card { fill: #eef0f2; }
 .node.dead image { filter: grayscale(1); }
 .node.hl .card { stroke: #f59e0b; stroke-width: 4; }
+.node.ego .card { stroke: var(--accent); stroke-width: 3.5; }
+.node.onpath .card { stroke: #f59e0b; stroke-width: 3; }
+.node.more .card { stroke-dasharray: 5 3; }
+.ego-tag { font-size: 11px; font-weight: 700; fill: var(--accent); text-anchor: middle; letter-spacing: .08em; }
+.more-tag { font-size: 11px; font-weight: 600; fill: var(--accent); text-anchor: end; }
+.edge.onpath { stroke: #f59e0b; stroke-width: 3; }
+
+/* ego controls + relationship panel */
+.egobox { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.egobox #ego { width: 190px; }
+#count { font-size: 12px; }
+#relpanel {
+  position: absolute; right: 12px; bottom: 12px; width: 300px; padding: 12px 14px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.1); display: flex; flex-direction: column; gap: 8px; font-size: 14px;
+}
+#relpanel[hidden] { display: none; }
+#relpanel h3 { margin: 0; font-size: 13px; color: var(--muted); }
+#relpanel p { margin: 0; }
+#relpanel .rel-path { font-size: 12.5px; color: var(--muted); }
+#rel-clear { align-self: flex-end; font-size: 12px; padding: 3px 8px; }
+.menu-rel { margin: -2px 8px 6px; font-size: 12.5px; color: var(--accent); font-weight: 600; }
 
 /* menu */
 .menu {
