@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Naan Yaaru Gotta (ನಾನ್ ಯಾರು ಗೊತ್ತಾ)</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Naan Yaaru Gotta <span class="kn" lang="kn">(ನಾನ್ ಯಾರು ಗೊತ್ತಾ)</span></h1>
+    <input id="search" list="names" placeholder="Find a person…" autocomplete="off">
+    <datalist id="names"></datalist>
+    <button id="btn-add" type="button">+ Person</button>
+    <div class="zoom">
+      <button id="btn-zoom-out" type="button" title="Zoom out">−</button>
+      <button id="btn-fit" type="button" title="Fit tree to screen">Fit</button>
+      <button id="btn-zoom-in" type="button" title="Zoom in">+</button>
+    </div>
+    <ul class="legend">
+      <li><span class="sw g-M">♂</span>Male</li>
+      <li><span class="sw g-F">♀</span>Female</li>
+      <li><span class="sw g-O">⚧</span>Other</li>
+      <li><span class="sw g-UNK">?</span>Unknown</li>
+      <li><span class="line current"></span>Spouse</li>
+      <li><span class="line ex"></span>Ex-spouse</li>
+      <li>💀 Deceased</li>
+    </ul>
+    <span id="status" aria-live="polite"></span>
+  </header>
+
+  <main id="stage">
+    <svg id="canvas" aria-label="Family tree">
+      <defs>
+        <clipPath id="circ" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath>
+      </defs>
+      <g id="viewport">
+        <g id="edges"></g>
+        <g id="nodes"></g>
+      </g>
+    </svg>
+    <div id="empty" hidden>
+      <p>No one in the tree yet.</p>
+      <button id="btn-add-first" type="button">Add the first person</button>
+    </div>
+    <div id="error" hidden></div>
+    <p class="hint">Drag to pan · scroll or pinch to zoom · click a person for options</p>
+  </main>
+
+  <div id="menu" class="menu" hidden></div>
+
+  <dialog id="dlg">
+    <form id="form" novalidate></form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

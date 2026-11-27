@@ -1,0 +1,5 @@
+ID,Name,Gender,Mother,Father,Spouse,Children,DOB,DOD,Alive,Photo
+P001,Ravi Kumar,M,UNK,UNK,P002:current,P003;P004,1965-04-12,,TRUE,
+P002,Lakshmi Kumar,F,UNK,UNK,P001:current,P003;P004,1968-09-30,,TRUE,
+P003,Arjun Kumar,M,P002,P001,NO,NO,1992-01-15,,TRUE,
+P004,Meera Kumar,F,P002,P001,UNK,UNK,1995-07-08,,FALSE,
