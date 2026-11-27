@@ -6,6 +6,7 @@ data/backups/
 *.silk
 data/*.json
 data/people.csv
-data/photos/
+data/photos/*
+!data/photos/sample_*.svg
 private/
 data/anon_people.csv
