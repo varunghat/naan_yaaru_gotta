@@ -39,6 +39,15 @@ Opening `web/index.html` directly from disk won't work. The page needs the serve
 | How are two people related? | Choose an ego, then pick a person in the **Relationship to ego** panel (or click them → **Show relation to ego**). The path is highlighted on the tree. |
 | Loops | When relatives marry each other (e.g. second cousins), the tree joins back on itself. The **Loops** checkbox colours those lines and shades the area inside; use **‹ ›** to step through them. |
 
+### Your own relationship words, and Kannada terms
+
+The relationship panel shows a **Kin type** code for each relationship, e.g. `MZSD` = mother's sister's son's daughter. To name relationships your family's way, add codes to these files and refresh the page:
+
+- `kinterms/custom.json`: your own words, which replace the English term. It already maps cousin's children to niece/nephew (`PSbCD`, `PSbCS`).
+- `kinterms/kannada.json`: Kannada terms (ಅಪ್ಪ, ಚಿಕ್ಕಪ್ಪ, ಮಾವ, ಅತ್ತೆ, ಸೊಸೆ, ಅಳಿಯ…). Edit them to match how your family speaks.
+
+Letters: F/M/P (father/mother/parent), B/Z/Sb (brother/sister/sibling), S/D/C (son/daughter/child), H/W/Sp (husband/wife/spouse). P, Sb, C and Sp match either gender, so `PSbCD` covers every side of the family. Optional: `e`/`y` for elder/younger (`FeB` = father's elder brother), `m:`/`f:` for male/female ego, `+`/`-` at the end when the person is older/younger than ego. Full help is inside each file.
+
 Colours and symbols: ♂ blue, ♀ pink, ⚧ purple, ? grey (unknown). 💀 marks someone who has died. A dashed line between spouses means ex-spouse.
 
 ## Data format

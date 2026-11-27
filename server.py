@@ -21,6 +21,7 @@ DATA_DIR = os.path.join(ROOT, "data")
 # Backups go to a "backups" folder next to whichever CSV is in use.
 CSV_PATH = os.path.join(DATA_DIR, "anon_people.csv")
 PHOTO_DIR = os.path.join(DATA_DIR, "photos")
+KIN_DIR = os.path.join(ROOT, "kinterms")      # editable kin-term mappings
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 
 EXPECTED_HEADER = "ID,Name,Gender,Mother,Father,Spouse,Children,DOB,DOD,Alive,Photo"
@@ -68,6 +69,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def translate_path(self, path):
         url_path = urlparse(path).path
+        if url_path.startswith("/kinterms/"):
+            name = unquote(url_path[len("/kinterms/"):])
+            if not re.match(r"^[A-Za-z0-9_-]+\.json$", name):
+                return os.path.join(KIN_DIR, "__invalid__")
+            return os.path.join(KIN_DIR, name)
         if url_path.startswith("/photos/"):
             name = unquote(url_path[len("/photos/"):])
             if not PHOTO_NAME_RE.match(name):
@@ -151,7 +157,11 @@ def main():
     BACKUP_DIR = os.path.join(os.path.dirname(CSV_PATH), "backups")
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Naan Yaaru Gotta running at http://{args.host}:{args.port}  (Ctrl+C to stop)")
-    print(f"Database: {os.path.relpath(CSV_PATH, ROOT)}")
+    try:
+        shown = os.path.relpath(CSV_PATH, ROOT)
+    except ValueError:          # CSV on a different drive (Windows)
+        shown = CSV_PATH
+    print(f"Database: {shown}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

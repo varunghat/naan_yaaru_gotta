@@ -1,0 +1,23 @@
+{
+  "name": "Our family's words",
+  "help": [
+    "Your own names for relationships. These override the English term the app works out.",
+    "Each key is a kin-type code: the route from ego to the person, one letter per step.",
+    "  F father, M mother, P parent (either)",
+    "  B brother, Z sister, Sb sibling (either)",
+    "  S son, D daughter, C child (either)",
+    "  H husband, W wife, Sp spouse (either)",
+    "Examples: MZSD = mother's sister's son's daughter. FB = father's brother. HM = husband's mother.",
+    "Use the either-letters (P, Sb, C, Sp) to cover all sides at once: PSbCD = any parent's sibling's child's daughter.",
+    "Optional extras:",
+    "  e / y before B, Z or Sb = elder / younger than the person before it (FeB = father's elder brother). Needs birth years.",
+    "  m: or f: at the start = only when ego is male / female (m:ZS).",
+    "  + or - at the end = only when the person is older / younger than ego (FBS+).",
+    "When several keys match, the most specific one wins. The app shows each person's code under 'Kin type' in the relationship panel.",
+    "After editing, refresh the page. Keep this valid JSON: double quotes, and commas between entries."
+  ],
+  "terms": {
+    "PSbCD": "niece",
+    "PSbCS": "nephew"
+  }
+}

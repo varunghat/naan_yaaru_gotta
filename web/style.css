@@ -138,3 +138,7 @@ dialog::backdrop { background: rgba(0,0,0,.3); }
 .loopbox { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
 .loopbox button { padding: 4px 9px; }
 #loop-info { font-size: 12px; color: var(--ink); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* kin terms in the relationship panel */
+#relpanel .rel-sub { font-size: 12.5px; color: var(--muted); }
+#relpanel .rel-kn { font-family: "Nirmala UI", "Noto Sans Kannada", "Tunga", sans-serif; }

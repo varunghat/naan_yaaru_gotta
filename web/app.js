@@ -25,6 +25,7 @@ let ego = localStorage.getItem('nyg.ego') || '';
 let depth = localStorage.getItem('nyg.depth') || '3';   // '1'..'8' or 'all'
 const collapsed = new Set(JSON.parse(localStorage.getItem('nyg.collapsed') || '[]'));
 let pathIds = new Set();            // highlighted relationship path
+const keepVisible = new Set();      // people just added/linked: shown even outside the ego depth
 let showLoops = localStorage.getItem('nyg.loops') !== '0';  // on unless switched off
 let loops = [];                     // see findLoops()
 let loopIdx = -1;
@@ -216,6 +217,7 @@ function visibleSet() {
       for (const id of frontier) for (const n of neighbours(id, kids)) if (!vis.has(n)) { vis.add(n); next.push(n); }
       frontier = next;
     }
+    keepVisible.forEach((x) => people.has(x) && vis.add(x));
   }
   if (collapsed.size) {
     vis = vis || new Set(people.keys());
@@ -230,6 +232,7 @@ function visibleSet() {
       }
     }
     hide.forEach((x) => vis.delete(x));
+    keepVisible.forEach((x) => people.has(x) && vis.add(x));
     // drop people left floating (e.g. spouses who married into a hidden branch)
     let changed = true;
     while (changed) {
@@ -352,15 +355,15 @@ function pathWords(ids) {
 function describeRelation(a, b) {
   const pa = people.get(a), pb = people.get(b);
   const path = relationPath(a, b);
-  const res = { terms: [], path };
-  if (a === b) { res.terms.push('the same person'); return res; }
+  const res = { terms: [], kin: [], path };
+  if (a === b) { res.terms.push('the same person'); res.kin.push(null); return res; }
   const blood = bloodRelations(a, b);
-  blood.forEach((r) => res.terms.push(bloodTerm(r, pb)));
+  blood.forEach((r) => { res.terms.push(bloodTerm(r, pb)); res.kin.push(kinTerms(r.ids)); });
   if (blood.length && !spousesOf(pa).some((s) => s.id === b)) res.path = { ids: blood[0].ids, words: pathWords(blood[0].ids) };
 
   // by marriage
   const sp = spousesOf(pa).find((s) => s.id === b);
-  if (sp) res.terms.unshift((sp.status === 'ex' ? 'ex-' : '') + G(pb, 'husband', 'wife', 'spouse'));
+  if (sp) { res.terms.unshift((sp.status === 'ex' ? 'ex-' : '') + G(pb, 'husband', 'wife', 'spouse')); res.kin.unshift(kinTerms([a, b])); }
   if (!res.terms.length) {
     let best = null;
     const consider = (dist, text) => { if (!best || dist < best.dist) best = { dist, text }; };
@@ -383,12 +386,127 @@ function describeRelation(a, b) {
       else if (r.down === 1 && r.up >= 2) consider(dist, greats(r.up - 2) + G(pb, 'uncle', 'aunt', 'parent\'s sibling') + ' (by marriage)');
       else consider(dist, `${t}'s ${G(pb, 'husband', 'wife', 'spouse')}`);
     }
-    if (best) res.terms.push(best.text);
+    if (best) { res.terms.push(best.text); res.kin.push(kinTerms(path && path.ids)); }
   }
-  if (!res.terms.length && path) res.terms.push(path.words.join("'s "));   // e.g. "son's wife's mother"
+  if (!res.terms.length && path) { res.terms.push(path.words.join("'s ")); res.kin.push(kinTerms(path.ids)); }   // e.g. "son's wife's mother"
   res.connected = !!path;
-  if (!res.terms.length) res.terms.push('not connected in this tree');
+  if (!res.terms.length) { res.terms.push('not connected in this tree'); res.kin.push(null); }
   return res;
+}
+
+/* ---------------- kin terms (editable mappings in kinterms/*.json) ----------------
+   Every relationship gets a kin-type code in standard notation, built from the
+   route ego -> person: F M P (parent), B Z Sb (sibling), S D C (child), H W Sp
+   (spouse), with e/y for elder/younger siblings. e.g. MyZSD = mother's younger
+   sister's son's daughter. kinterms/custom.json and kinterms/kannada.json map
+   codes (or wildcard patterns) to words; see the "help" in those files.        */
+
+let kinMaps = { custom: null, kannada: null };
+const KIN_TOKEN = /(e|y)?(Sb|Sp|F|M|P|B|Z|S|D|C|H|W)/g;
+const KIN_GENERIC = { P: ['F', 'M', 'P'], Sb: ['B', 'Z', 'Sb'], C: ['S', 'D', 'C'], Sp: ['H', 'W', 'Sp'] };
+const birthYear = (id) => parseInt(people.get(id)?.DOB, 10) || null;
+/** 'e' if x was born before `than`, 'y' if after, null if unknown or same year. */
+function elderYounger(x, than) {
+  const a = birthYear(x), b = birthYear(than);
+  if (!a || !b || a === b) return null;
+  return a < b ? 'e' : 'y';
+}
+
+/** Kin type of the route ids[0] (ego) -> ids[last]. */
+function kinType(ids) {
+  const steps = [];
+  for (let i = 1; i < ids.length; i++) {
+    const from = people.get(ids[i - 1]), to = people.get(ids[i]);
+    if (from.Mother === to.ID || from.Father === to.ID) steps.push({ dir: 'up', t: G(to, 'F', 'M', 'P'), id: to.ID, prev: from.ID });
+    else if (to.Mother === from.ID || to.Father === from.ID) steps.push({ dir: 'down', t: G(to, 'S', 'D', 'C'), id: to.ID, prev: from.ID });
+    else steps.push({ dir: 'spouse', t: G(to, 'H', 'W', 'Sp'), id: to.ID, prev: from.ID });
+  }
+  const tokens = [];
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i], n = steps[i + 1];
+    if (s.dir === 'up' && n && n.dir === 'down') {          // a parent's child = a sibling
+      tokens.push({ t: G(people.get(n.id), 'B', 'Z', 'Sb'), age: elderYounger(n.id, s.prev) });
+      i++;
+    } else tokens.push({ t: s.t, age: null });
+  }
+  const egoP = people.get(ids[0]);
+  const rel = elderYounger(ids[ids.length - 1], ids[0]);
+  return {
+    tokens,
+    egoG: egoP.Gender === 'M' ? 'm' : egoP.Gender === 'F' ? 'f' : null,
+    targetAge: rel === 'e' ? '+' : rel === 'y' ? '-' : null,
+    code: tokens.map((k) => (k.age || '') + k.t).join(''),
+  };
+}
+
+function parseKinKey(key) {
+  let k = key.trim(), egoG = null, targetAge = null;
+  const m = /^([mf]):/.exec(k);
+  if (m) { egoG = m[1]; k = k.slice(2); }
+  if (/[+-]$/.test(k)) { targetAge = k.slice(-1); k = k.slice(0, -1); }
+  const tokens = [];
+  let at = 0, mm;
+  KIN_TOKEN.lastIndex = 0;
+  while ((mm = KIN_TOKEN.exec(k))) {
+    if (mm.index !== at) return null;
+    tokens.push({ age: mm[1] || null, t: mm[2] });
+    at = KIN_TOKEN.lastIndex;
+  }
+  return at === k.length && tokens.length ? { tokens, egoG, targetAge } : null;
+}
+
+/** Best (most specific) matching term in a mapping file, or null. */
+function lookupKin(map, kt) {
+  if (!map || !map.terms) return null;
+  map._parsed = map._parsed || new Map(Object.keys(map.terms).map((k) => [k, parseKinKey(k)]));
+  let best = null;
+  for (const [key, val] of Object.entries(map.terms)) {
+    const p = map._parsed.get(key);
+    if (!p || p.tokens.length !== kt.tokens.length) continue;
+    if (p.egoG && p.egoG !== kt.egoG) continue;
+    if (p.targetAge && p.targetAge !== kt.targetAge) continue;
+    let score = (p.egoG ? 1 : 0) + (p.targetAge ? 1 : 0), ok = true;
+    for (let i = 0; i < p.tokens.length && ok; i++) {
+      const pt = p.tokens[i], ct = kt.tokens[i];
+      if (pt.t === ct.t) score += 3;
+      else if (KIN_GENERIC[pt.t]?.includes(ct.t)) score += 1;
+      else ok = false;
+      if (ok && pt.age) { if (pt.age === ct.age) score += 1; else ok = false; }
+    }
+    if (ok && (!best || score > best.score)) best = { score, val };
+  }
+  return best ? best.val : null;
+}
+
+/** Fallback: build "X's Y's Z" from the mapping's chain words. */
+function chainKin(map, kt) {
+  const ch = map && map.chain;
+  if (!ch) return null;
+  const words = kt.tokens.map((k) => ch[(k.age || '') + k.t] || ch[k.t]);
+  if (!words.length || words.some((w) => !Array.isArray(w))) return null;
+  return words.map((w, i) => (i < words.length - 1 ? w[1] : w[0])).join(' ');
+}
+
+function kinTerms(ids) {
+  if (!ids || ids.length < 2) return null;
+  const kt = kinType(ids);
+  return {
+    code: kt.code,
+    custom: lookupKin(kinMaps.custom, kt),
+    kannada: lookupKin(kinMaps.kannada, kt) || chainKin(kinMaps.kannada, kt),
+  };
+}
+
+async function loadKinMaps() {
+  for (const name of Object.keys(kinMaps)) {
+    try {
+      const r = await fetch(`/kinterms/${name}.json`);
+      if (!r.ok) continue;
+      kinMaps[name] = JSON.parse(await r.text());
+    } catch (e) {
+      flash(`kinterms/${name}.json could not be read: ${e.message}`, true);
+    }
+  }
 }
 
 /* ---------------- loops ----------------
@@ -930,7 +1048,11 @@ function showMenu(id, cx, cy) {
   const hasFreeParent = p.Mother === 'UNK' || p.Father === 'UNK';
   const item = (text, fn, disabled = false) => h('button', { type: 'button', disabled, onclick: () => { hideMenu(); fn(p); } }, text);
   const relLine = ego && ego !== id && people.has(ego)
-    ? h('p', { class: 'menu-rel' }, (() => { const r = describeRelation(ego, id); return r.connected ? `Ego's ${r.terms[0]}` : 'Not connected to ego'; })()) : null;
+    ? h('p', { class: 'menu-rel' }, (() => {
+      const r = describeRelation(ego, id), k = r.kin[0];
+      if (!r.connected) return 'Not connected to ego';
+      return `Ego's ${(k && k.custom) || r.terms[0]}` + (k && k.kannada ? ` · ${k.kannada}` : '');
+    })()) : null;
   const hasKids = childrenOf(id).length > 0;
   m.replaceChildren(
     h('h3', {}, label(p)),
@@ -1112,6 +1234,16 @@ async function createFrom(v, fields = {}) {
   return p;
 }
 
+/** Save after adding/linking people: keep them on screen (even outside the ego depth) and flash them. */
+async function saveAndReveal(...ids) {
+  ids.filter(Boolean).forEach((id) => keepVisible.add(id));
+  await save();
+  for (const id of ids.filter(Boolean)) {
+    const n = document.querySelector(`.node[data-id="${CSS.escape(id)}"]`);
+    if (n) { n.classList.add('hl'); setTimeout(() => n.classList.remove('hl'), 1800); }
+  }
+}
+
 async function save() {
   normalize();
   render();
@@ -1174,13 +1306,14 @@ function actAddChild(p) {
         if (need > free) throw new Error(`${label(c)} already has parents recorded; use Edit to change them.`);
         assignParent(c, p);
         if (other && c.Mother !== other.ID && c.Father !== other.ID) assignParent(c, other);
+        await saveAndReveal(c.ID, other?.ID);
       } else {
         const c = await createFrom(v);
         assignParent(c, p);
         if (other) assignParent(c, other);
         people.set(c.ID, c);
+        await saveAndReveal(c.ID, other?.ID);
       }
-      await save();
     },
   });
 }
@@ -1205,7 +1338,7 @@ function actAddSibling(p) {
       if (share !== 'Father') c.Mother = p.Mother;
       if (share !== 'Mother') c.Father = p.Father;
       people.set(c.ID, c);
-      await save();
+      await saveAndReveal(c.ID, ph?.ID);
     },
   });
 }
@@ -1225,7 +1358,7 @@ function actAddSpouse(p) {
       if (v.linkId) s = people.get(v.linkId);
       else { s = await createFrom(v); people.set(s.ID, s); }
       linkSpouse(p, s, v.extras.status);
-      await save();
+      await saveAndReveal(s.ID);
     },
   });
 }
@@ -1255,7 +1388,7 @@ function actAddParent(p) {
       else { par = await createFrom(v); people.set(par.ID, par); }
       p[v.extras.slot] = par.ID;
       if (otherParent && v.extras.rel !== 'none') linkSpouse(par, otherParent, v.extras.rel);
-      await save();
+      await saveAndReveal(par.ID);
     },
   });
 }
@@ -1275,7 +1408,7 @@ function actAddStandalone() {
   openForm({
     title: 'Add person',
     defaults: { Alive: 'TRUE' },
-    onSave: async (v) => { const p = await createFrom(v); people.set(p.ID, p); await save(); centerOn(p.ID); },
+    onSave: async (v) => { const p = await createFrom(v); people.set(p.ID, p); await saveAndReveal(p.ID); centerOn(p.ID); },
   });
 }
 
@@ -1283,6 +1416,7 @@ function actAddStandalone() {
 
 function setEgo(id) {
   ego = id || '';
+  keepVisible.clear();
   localStorage.setItem('nyg.ego', ego);
   pathIds = new Set();
   $('#ego').value = ego && people.has(ego) ? label(people.get(ego)) : '';
@@ -1304,11 +1438,19 @@ function showRelation(id) {
   $('#relpanel').hidden = false;
   $('#rel-target').value = label(target);
   const out = $('#rel-out');
+  const k = r.kin[0];
+  const word = (i) => (r.kin[i] && r.kin[i].custom) || r.terms[i];
   out.replaceChildren(
     r.connected
-      ? h('p', { class: 'rel-main' }, h('b', {}, label(target)), " is ego's ", h('b', {}, r.terms[0]))
+      ? h('p', { class: 'rel-main' }, h('b', {}, label(target)), " is ego's ", h('b', {}, word(0)))
       : h('p', { class: 'rel-main' }, h('b', {}, label(target)), ' is not connected to ego in this tree'),
-    r.terms.length > 1 ? h('p', {}, 'Also: ' + r.terms.slice(1).join('; ')) : null,
+    k && k.custom && k.custom !== r.terms[0] ? h('p', { class: 'rel-sub' }, 'English: ' + r.terms[0]) : null,
+    k && k.kannada ? h('p', { class: 'rel-kn', lang: 'kn' }, 'ಕನ್ನಡ: ' + k.kannada) : null,
+    k && k.code ? h('p', { class: 'rel-sub', title: 'Use this code as a key in kinterms/custom.json or kinterms/kannada.json' }, 'Kin type: ' + k.code) : null,
+    r.terms.length > 1 ? h('p', {}, 'Also: ' + r.terms.slice(1).map((t, i) => {
+      const kk = r.kin[i + 1];
+      return word(i + 1) + (kk && kk.kannada ? ` (${kk.kannada})` : '');
+    }).join('; ')) : null,
     r.path && r.path.words.length ? h('p', { class: 'rel-path' }, 'Path: ego → ' + r.path.words.join(' → ')) : null,
   );
   pathIds = new Set(r.path ? r.path.ids : []);
@@ -1334,6 +1476,7 @@ $('#ego-clear').onclick = () => { setEgo(''); render(); fit(); };
 $('#depth').value = depth;
 $('#depth').addEventListener('change', (e) => {
   depth = e.target.value; localStorage.setItem('nyg.depth', depth);
+  keepVisible.clear();
   render(); if (ego) centerOn(ego); else fit();
 });
 $('#rel-target').addEventListener('change', (e) => { const id = idFromLabel(e.target.value); if (id) showRelation(id); });
@@ -1380,6 +1523,7 @@ $('#btn-zoom-out').onclick = () => zoomCenter(0.8);
     box.hidden = false;
     return;
   }
+  await loadKinMaps();
   setEgo(people.has(ego) ? ego : '');
   render();
   if (ego) centerOn(ego); else fit();
