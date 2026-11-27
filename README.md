@@ -46,6 +46,8 @@ The relationship panel shows a **Kin type** code for each relationship, e.g. `MZ
 - `kinterms/custom.json`: your own words, which replace the English term. It already maps cousin's children to niece/nephew (`PSbCD`, `PSbCS`).
 - `kinterms/kannada.json`: Kannada terms (ಅಪ್ಪ, ಚಿಕ್ಕಪ್ಪ, ಮಾವ, ಅತ್ತೆ, ಸೊಸೆ, ಅಳಿಯ…). Edit them to match how your family speaks.
 
+- `kinterms/collapse.json`: when nothing above fits, the app describes the relationship step by step. This file folds runs of steps into one word, so "mother's mother's sister" reads "grandmother's sister" and "son's wife's mother" reads "daughter-in-law's mother" (in English and in Kannada).
+
 Letters: F/M/P (father/mother/parent), B/Z/Sb (brother/sister/sibling), S/D/C (son/daughter/child), H/W/Sp (husband/wife/spouse). P, Sb, C and Sp match either gender, so `PSbCD` covers every side of the family. Optional: `e`/`y` for elder/younger (`FeB` = father's elder brother), `m:`/`f:` for male/female ego, `+`/`-` at the end when the person is older/younger than ego. Full help is inside each file.
 
 Colours and symbols: ♂ blue, ♀ pink, ⚧ purple, ? grey (unknown). 💀 marks someone who has died. A dashed line between spouses means ex-spouse.

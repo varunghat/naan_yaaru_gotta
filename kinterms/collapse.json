@@ -1,0 +1,89 @@
+{
+  "name": "Collapsing steps into shorter words",
+  "help": [
+    "When no single term fits a relationship, the app describes it step by step: mother's mother's sister.",
+    "This file says which runs of steps fold into one word, so that reads grandmother's sister instead.",
+    "Keys use the same kin-type letters as custom.json: F M P, B Z Sb, S D C, H W Sp, with e/y, m:/f: and +/- as there.",
+    "A parent's child is always read as a sibling first: mother's son is B (brother), mother's mother's son is MB (uncle).",
+    "At each step the LONGEST matching key wins, then the most specific one. MBD (cousin) beats MB (uncle) + D.",
+    "m:/f: only applies to a key that starts at ego; +/- only to a key that ends at the person.",
+    "English values are one word; the app adds the possessive ('s). Kannada values are [plain form, possessive form].",
+    "Every single letter needs an entry, or the description can't be built.",
+    "'ex' is put in front of an ex-spouse step. Ex-spouse steps are never folded into longer words.",
+    "After editing, refresh the page. Keep this valid JSON."
+  ],
+  "english": {
+    "ex": "ex-",
+    "terms": {
+      "F": "father", "M": "mother", "P": "parent",
+      "B": "brother", "Z": "sister", "Sb": "sibling",
+      "S": "son", "D": "daughter", "C": "child",
+      "H": "husband", "W": "wife", "Sp": "spouse",
+
+      "PF": "grandfather", "PM": "grandmother", "PP": "grandparent",
+      "PPF": "great-grandfather", "PPM": "great-grandmother", "PPP": "great-grandparent",
+      "CS": "grandson", "CD": "granddaughter", "CC": "grandchild",
+      "CCS": "great-grandson", "CCD": "great-granddaughter", "CCC": "great-grandchild",
+
+      "PB": "uncle", "PZ": "aunt",
+      "PSbH": "uncle", "PSbW": "aunt",
+      "PSbC": "cousin",
+      "SbS": "nephew", "SbD": "niece", "SbC": "nephew/niece",
+      "SpSbS": "nephew", "SpSbD": "niece",
+
+      "SpF": "father-in-law", "SpM": "mother-in-law", "SpP": "parent-in-law",
+      "SpB": "brother-in-law", "SpZ": "sister-in-law",
+      "BW": "sister-in-law", "ZH": "brother-in-law", "SbSp": "sibling-in-law",
+      "SW": "daughter-in-law", "DH": "son-in-law", "CSp": "child-in-law",
+
+      "FW": "stepmother", "MH": "stepfather",
+      "SpS": "stepson", "SpD": "stepdaughter", "SpC": "stepchild"
+    }
+  },
+  "kannada": {
+    "ex": "ಮಾಜಿ ",
+    "terms": {
+      "F": ["ಅಪ್ಪ", "ಅಪ್ಪನ"],
+      "M": ["ಅಮ್ಮ", "ಅಮ್ಮನ"],
+      "P": ["ಪೋಷಕ", "ಪೋಷಕರ"],
+      "eB": ["ಅಣ್ಣ", "ಅಣ್ಣನ"],
+      "yB": ["ತಮ್ಮ", "ತಮ್ಮನ"],
+      "B": ["ಸಹೋದರ", "ಸಹೋದರನ"],
+      "eZ": ["ಅಕ್ಕ", "ಅಕ್ಕನ"],
+      "yZ": ["ತಂಗಿ", "ತಂಗಿಯ"],
+      "Z": ["ಸಹೋದರಿ", "ಸಹೋದರಿಯ"],
+      "Sb": ["ಒಡಹುಟ್ಟಿದವರು", "ಒಡಹುಟ್ಟಿದವರ"],
+      "S": ["ಮಗ", "ಮಗನ"],
+      "D": ["ಮಗಳು", "ಮಗಳ"],
+      "C": ["ಮಗು", "ಮಗುವಿನ"],
+      "H": ["ಗಂಡ", "ಗಂಡನ"],
+      "W": ["ಹೆಂಡತಿ", "ಹೆಂಡತಿಯ"],
+      "Sp": ["ಸಂಗಾತಿ", "ಸಂಗಾತಿಯ"],
+
+      "PF": ["ತಾತ", "ತಾತನ"],
+      "PM": ["ಅಜ್ಜಿ", "ಅಜ್ಜಿಯ"],
+      "PPF": ["ಮುತ್ತಾತ", "ಮುತ್ತಾತನ"],
+      "PPM": ["ಮುತ್ತಜ್ಜಿ", "ಮುತ್ತಜ್ಜಿಯ"],
+      "CS": ["ಮೊಮ್ಮಗ", "ಮೊಮ್ಮಗನ"],
+      "CD": ["ಮೊಮ್ಮಗಳು", "ಮೊಮ್ಮಗಳ"],
+      "CCS": ["ಮರಿಮಗ", "ಮರಿಮಗನ"],
+      "CCD": ["ಮರಿಮಗಳು", "ಮರಿಮಗಳ"],
+
+      "FeB": ["ದೊಡ್ಡಪ್ಪ", "ದೊಡ್ಡಪ್ಪನ"],
+      "FyB": ["ಚಿಕ್ಕಪ್ಪ", "ಚಿಕ್ಕಪ್ಪನ"],
+      "MeZ": ["ದೊಡ್ಡಮ್ಮ", "ದೊಡ್ಡಮ್ಮನ"],
+      "MyZ": ["ಚಿಕ್ಕಮ್ಮ", "ಚಿಕ್ಕಮ್ಮನ"],
+      "MB": ["ಸೋದರಮಾವ", "ಸೋದರಮಾವನ"],
+      "FZ": ["ಸೋದರತ್ತೆ", "ಸೋದರತ್ತೆಯ"],
+
+      "SpF": ["ಮಾವ", "ಮಾವನ"],
+      "SpM": ["ಅತ್ತೆ", "ಅತ್ತೆಯ"],
+      "SW": ["ಸೊಸೆ", "ಸೊಸೆಯ"],
+      "DH": ["ಅಳಿಯ", "ಅಳಿಯನ"],
+      "eBW": ["ಅತ್ತಿಗೆ", "ಅತ್ತಿಗೆಯ"],
+      "eZH": ["ಭಾವ", "ಭಾವನ"],
+      "FW": ["ಮಲತಾಯಿ", "ಮಲತಾಯಿಯ"],
+      "MH": ["ಮಲತಂದೆ", "ಮಲತಂದೆಯ"]
+    }
+  }
+}

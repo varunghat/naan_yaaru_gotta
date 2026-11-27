@@ -4,7 +4,7 @@
     "Kannada kin terms. Same key format as custom.json (see the help there).",
     "Kannada kinship is Dravidian: father's brother's and mother's sister's children (parallel cousins) count as siblings, while father's sister's and mother's brother's children (cross cousins) have their own terms. Elder/younger and ego's gender matter too, hence the e/y, +/- and m:/f: keys.",
     "Usage varies by family and region. Edit any term to match how your family speaks, and add new keys freely.",
-    "If no key matches, the app builds a description from the 'chain' words below, e.g. ಅಮ್ಮನ ತಂಗಿಯ ಮಗನ ಮಗಳು. Each chain entry is [plain form, possessive form].",
+    "If no key matches, the app builds a description step by step from the 'kannada' words in collapse.json, folding steps where it can (ಅಮ್ಮನ ಅಮ್ಮನ ತಂಗಿ becomes ಅಜ್ಜಿಯ ತಂಗಿ).",
     "After editing, refresh the page."
   ],
   "terms": {
@@ -117,23 +117,5 @@
     "HBW": "ಓರಗಿತ್ತಿ (ōragitti)",
     "FW": "ಮಲತಾಯಿ (malatāyi)",
     "MH": "ಮಲತಂದೆ (malatande)"
-  },
-  "chain": {
-    "F": ["ಅಪ್ಪ", "ಅಪ್ಪನ"],
-    "M": ["ಅಮ್ಮ", "ಅಮ್ಮನ"],
-    "P": ["ಪೋಷಕ", "ಪೋಷಕರ"],
-    "eB": ["ಅಣ್ಣ", "ಅಣ್ಣನ"],
-    "yB": ["ತಮ್ಮ", "ತಮ್ಮನ"],
-    "B": ["ಸಹೋದರ", "ಸಹೋದರನ"],
-    "eZ": ["ಅಕ್ಕ", "ಅಕ್ಕನ"],
-    "yZ": ["ತಂಗಿ", "ತಂಗಿಯ"],
-    "Z": ["ಸಹೋದರಿ", "ಸಹೋದರಿಯ"],
-    "Sb": ["ಒಡಹುಟ್ಟಿದವರು", "ಒಡಹುಟ್ಟಿದವರ"],
-    "S": ["ಮಗ", "ಮಗನ"],
-    "D": ["ಮಗಳು", "ಮಗಳ"],
-    "C": ["ಮಗು", "ಮಗುವಿನ"],
-    "H": ["ಗಂಡ", "ಗಂಡನ"],
-    "W": ["ಹೆಂಡತಿ", "ಹೆಂಡತಿಯ"],
-    "Sp": ["ಸಂಗಾತಿ", "ಸಂಗಾತಿಯ"]
   }
 }

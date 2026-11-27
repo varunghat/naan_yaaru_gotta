@@ -388,7 +388,10 @@ function describeRelation(a, b) {
     }
     if (best) { res.terms.push(best.text); res.kin.push(kinTerms(path && path.ids)); }
   }
-  if (!res.terms.length && path) { res.terms.push(path.words.join("'s ")); res.kin.push(kinTerms(path.ids)); }   // e.g. "son's wife's mother"
+  if (!res.terms.length && path) {        // e.g. "son's wife's mother" -> "daughter-in-law's mother"
+    res.terms.push(englishChain(path.ids) || path.words.join("'s "));
+    res.kin.push(kinTerms(path.ids));
+  }
   res.connected = !!path;
   if (!res.terms.length) { res.terms.push('not connected in this tree'); res.kin.push(null); }
   return res;
@@ -401,7 +404,7 @@ function describeRelation(a, b) {
    sister's son's daughter. kinterms/custom.json and kinterms/kannada.json map
    codes (or wildcard patterns) to words; see the "help" in those files.        */
 
-let kinMaps = { custom: null, kannada: null };
+let kinMaps = { custom: null, kannada: null, collapse: null };
 const KIN_TOKEN = /(e|y)?(Sb|Sp|F|M|P|B|Z|S|D|C|H|W)/g;
 const KIN_GENERIC = { P: ['F', 'M', 'P'], Sb: ['B', 'Z', 'Sb'], C: ['S', 'D', 'C'], Sp: ['H', 'W', 'Sp'] };
 const birthYear = (id) => parseInt(people.get(id)?.DOB, 10) || null;
@@ -419,7 +422,8 @@ function kinType(ids) {
     const from = people.get(ids[i - 1]), to = people.get(ids[i]);
     if (from.Mother === to.ID || from.Father === to.ID) steps.push({ dir: 'up', t: G(to, 'F', 'M', 'P'), id: to.ID, prev: from.ID });
     else if (to.Mother === from.ID || to.Father === from.ID) steps.push({ dir: 'down', t: G(to, 'S', 'D', 'C'), id: to.ID, prev: from.ID });
-    else steps.push({ dir: 'spouse', t: G(to, 'H', 'W', 'Sp'), id: to.ID, prev: from.ID });
+    else steps.push({ dir: 'spouse', t: G(to, 'H', 'W', 'Sp'), id: to.ID, prev: from.ID,
+      ex: spousesOf(from).find((s) => s.id === to.ID)?.status === 'ex' });
   }
   const tokens = [];
   for (let i = 0; i < steps.length; i++) {
@@ -427,7 +431,7 @@ function kinType(ids) {
     if (s.dir === 'up' && n && n.dir === 'down') {          // a parent's child = a sibling
       tokens.push({ t: G(people.get(n.id), 'B', 'Z', 'Sb'), age: elderYounger(n.id, s.prev) });
       i++;
-    } else tokens.push({ t: s.t, age: null });
+    } else tokens.push({ t: s.t, age: null, ex: !!s.ex });
   }
   const egoP = people.get(ids[0]);
   const rel = elderYounger(ids[ids.length - 1], ids[0]);
@@ -455,36 +459,74 @@ function parseKinKey(key) {
   return at === k.length && tokens.length ? { tokens, egoG, targetAge } : null;
 }
 
+const parsedKeys = new WeakMap();
+function parsedTerms(terms) {
+  if (!parsedKeys.has(terms)) parsedKeys.set(terms, new Map(Object.keys(terms).map((k) => [k, parseKinKey(k)])));
+  return parsedKeys.get(terms);
+}
+
+/** Score of key tokens p matched against tokens toks[start..], or -1. Exact letter 3, either-letter 1, e/y +1. */
+function matchKinTokens(p, toks, start) {
+  let score = 0;
+  for (let i = 0; i < p.tokens.length; i++) {
+    const pt = p.tokens[i], ct = toks[start + i];
+    if (!ct) return -1;
+    if (pt.t === ct.t) score += 3;
+    else if (KIN_GENERIC[pt.t]?.includes(ct.t)) score += 1;
+    else return -1;
+    if (pt.age) { if (pt.age === ct.age) score += 1; else return -1; }
+  }
+  return score;
+}
+
 /** Best (most specific) matching term in a mapping file, or null. */
 function lookupKin(map, kt) {
   if (!map || !map.terms) return null;
-  map._parsed = map._parsed || new Map(Object.keys(map.terms).map((k) => [k, parseKinKey(k)]));
+  const parsed = parsedTerms(map.terms);
   let best = null;
   for (const [key, val] of Object.entries(map.terms)) {
-    const p = map._parsed.get(key);
+    const p = parsed.get(key);
     if (!p || p.tokens.length !== kt.tokens.length) continue;
     if (p.egoG && p.egoG !== kt.egoG) continue;
     if (p.targetAge && p.targetAge !== kt.targetAge) continue;
-    let score = (p.egoG ? 1 : 0) + (p.targetAge ? 1 : 0), ok = true;
-    for (let i = 0; i < p.tokens.length && ok; i++) {
-      const pt = p.tokens[i], ct = kt.tokens[i];
-      if (pt.t === ct.t) score += 3;
-      else if (KIN_GENERIC[pt.t]?.includes(ct.t)) score += 1;
-      else ok = false;
-      if (ok && pt.age) { if (pt.age === ct.age) score += 1; else ok = false; }
-    }
-    if (ok && (!best || score > best.score)) best = { score, val };
+    const s = matchKinTokens(p, kt.tokens, 0);
+    if (s < 0) continue;
+    const score = s + (p.egoG ? 1 : 0) + (p.targetAge ? 1 : 0);
+    if (!best || score > best.score) best = { score, val };
   }
   return best ? best.val : null;
 }
 
-/** Fallback: build "X's Y's Z" from the mapping's chain words. */
-function chainKin(map, kt) {
-  const ch = map && map.chain;
-  if (!ch) return null;
-  const words = kt.tokens.map((k) => ch[(k.age || '') + k.t] || ch[k.t]);
-  if (!words.length || words.some((w) => !Array.isArray(w))) return null;
-  return words.map((w, i) => (i < words.length - 1 ? w[1] : w[0])).join(' ');
+/** Fallback description "X's Y's Z" built from a section of kinterms/collapse.json.
+    Steps are collapsed greedily: at each point the longest matching key wins
+    (MM -> grandmother, SW -> daughter-in-law), so "mother's mother's sister"
+    reads "grandmother's sister". Values are a word (English adds 's) or
+    [plain, possessive]. Returns null if some step has no word. */
+function chainKin(sec, kt) {
+  if (!sec || !sec.terms) return null;
+  const parsed = parsedTerms(sec.terms), toks = kt.tokens, out = [];
+  for (let i = 0; i < toks.length;) {
+    let best = null;
+    for (const [key, val] of Object.entries(sec.terms)) {
+      const p = parsed.get(key);
+      if (!p) continue;
+      const L = p.tokens.length, end = i + L === toks.length;
+      if (i + L > toks.length) continue;
+      if (L > 1 && toks.slice(i, i + L).some((t) => t.ex)) continue;     // don't fold ex-spouses into in-law words
+      if (p.egoG && (i > 0 || p.egoG !== kt.egoG)) continue;            // m:/f: only applies from ego
+      if (p.targetAge && (!end || p.targetAge !== kt.targetAge)) continue;
+      const s = matchKinTokens(p, toks, i);
+      if (s < 0) continue;
+      const score = L * 100 + s + (p.egoG ? 1 : 0) + (p.targetAge ? 1 : 0);
+      if (!best || score > best.score) best = { score, val, L };
+    }
+    if (!best) return null;
+    let [plain, poss] = Array.isArray(best.val) ? best.val : [best.val, best.val + (sec.possessive ?? "'s")];
+    if (best.L === 1 && toks[i].ex && sec.ex) { plain = sec.ex + plain; poss = sec.ex + poss; }
+    i += best.L;
+    out.push(i < toks.length ? poss : plain);
+  }
+  return out.length ? out.join(' ') : null;
 }
 
 function kinTerms(ids) {
@@ -493,8 +535,13 @@ function kinTerms(ids) {
   return {
     code: kt.code,
     custom: lookupKin(kinMaps.custom, kt),
-    kannada: lookupKin(kinMaps.kannada, kt) || chainKin(kinMaps.kannada, kt),
+    kannada: lookupKin(kinMaps.kannada, kt) || chainKin(kinMaps.collapse?.kannada, kt),
   };
+}
+
+/** English description built step by step, with steps collapsed (see chainKin). */
+function englishChain(ids) {
+  return ids && ids.length > 1 ? chainKin(kinMaps.collapse?.english, kinType(ids)) : null;
 }
 
 async function loadKinMaps() {
