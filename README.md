@@ -37,6 +37,7 @@ Opening `web/index.html` directly from disk won't work. The page needs the serve
 | Focus on one person | Pick an **Ego** (or click a person → **Make ego**) and choose how many steps out to show. `+N` on a card means N relatives are hidden. |
 | Hide a branch | Click a person → **Collapse descendants**. **Expand all** shows everything again. |
 | How are two people related? | Choose an ego, then pick a person in the **Relationship to ego** panel (or click them → **Show relation to ego**). The path is highlighted on the tree. |
+| Unlinked people | If a delete or unlink cuts a group off from the main tree, that group stays together to the right of the tree in a dashed amber box marked **Not linked to the main tree**. |
 | Loops | When relatives marry each other (e.g. second cousins), the tree joins back on itself. The **Loops** checkbox colours those lines and shades the area inside; use **‹ ›** to step through them. |
 
 ### Your own relationship words, and Kannada terms

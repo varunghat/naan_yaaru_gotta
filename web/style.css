@@ -142,3 +142,7 @@ dialog::backdrop { background: rgba(0,0,0,.3); }
 /* kin terms in the relationship panel */
 #relpanel .rel-sub { font-size: 12.5px; color: var(--muted); }
 #relpanel .rel-kn { font-family: "Nirmala UI", "Noto Sans Kannada", "Tunga", sans-serif; }
+
+/* pieces of the tree not linked to the main tree (after a delete or unlink) */
+.island { fill: #fef3c7; fill-opacity: .55; stroke: #f59e0b; stroke-width: 2.5; stroke-dasharray: 10 6; }
+.island-label { font-size: 14px; font-weight: 600; fill: #b45309; }

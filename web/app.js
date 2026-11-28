@@ -10,6 +10,8 @@ const W = 170, H = 64;               // node card size
 const COUPLE_GAP = 30;               // gap between spouses in a row
 const CLUSTER_GAP = 36;              // gap between unrelated groups in a row
 const ROW_GAP = 120;                 // vertical gap between generations
+const ISLAND_GAP = 160;              // space between the main tree and each unlinked piece
+const ISLAND_PAD = 28;               // padding inside an unlinked piece's shaded box
 const GENDER = {
   M:   { color: '#2563eb', sym: '♂', label: 'Male' },
   F:   { color: '#db2777', sym: '♀', label: 'Female' },
@@ -21,6 +23,7 @@ const DATE_RE = /^(UNK|\d{4}(-\d{2}(-\d{2})?)?)?$/;
 
 let people = new Map();             // ID -> row object (all values are strings)
 let pos = new Map();                // ID -> {x (center), y (top)}  (visible people only)
+let islands = [];                   // pieces (arrays of IDs) not linked to the main tree, set by computeLayout
 let ego = localStorage.getItem('nyg.ego') || '';
 let depth = localStorage.getItem('nyg.depth') || '3';   // '1'..'8' or 'all'
 const collapsed = new Set(JSON.parse(localStorage.getItem('nyg.collapsed') || '[]'));
@@ -738,6 +741,7 @@ function orderCluster(members) {
 
 function computeLayout(vis) {
   pos = new Map();
+  islands = [];
   const ids = [...people.keys()].filter((id) => !vis || vis.has(id)).sort(cmpId);
   if (!ids.length) return;
   const par = (id) => parentsOf(people.get(id)).filter((p) => !vis || vis.has(p));
@@ -758,18 +762,50 @@ function computeLayout(vis) {
     if (!changed) break;
   }
 
-  // 2. clusters of spouses in the same generation (union-find)
+  // 2. split into connected pieces. Each piece is laid out on its own, so a branch that
+  //    gets cut off (delete / unlink) stays together instead of mixing into the main rows.
+  //    The main piece (ego's, else the biggest) goes first; the others sit to its right.
+  const pieceRoot = new Map(ids.map((i) => [i, i]));
+  const pfind = (v) => { while (pieceRoot.get(v) !== v) v = pieceRoot.get(v); return v; };
+  const join = (a, b) => { const ra = pfind(a), rb = pfind(b); if (ra !== rb) pieceRoot.set(ra, rb); };
+  ids.forEach((c) => par(c).forEach((p) => join(c, p)));
+  pairs.forEach(([a, b]) => join(a, b));
+  const pieceMap = new Map();
+  ids.forEach((i) => { const r = pfind(i); if (!pieceMap.has(r)) pieceMap.set(r, []); pieceMap.get(r).push(i); });
+  const pieces = [...pieceMap.values()].sort((a, b) =>
+    (b.includes(ego) - a.includes(ego)) || (b.length - a.length) || cmpId(a[0], b[0]));
+
+  const x = new Map();
+  let right = null;
+  islands = [];
+  pieces.forEach((piece, i) => {
+    layoutPiece(piece, gen, par, kids, pairs, x);
+    const xs = piece.map((id) => x.get(id));
+    if (right !== null) {                          // shift this piece to the right of the previous ones
+      const dx = right + ISLAND_GAP - (Math.min(...xs) - W / 2);
+      piece.forEach((id) => x.set(id, x.get(id) + dx));
+    }
+    right = Math.max(...piece.map((id) => x.get(id))) + W / 2;
+    if (i > 0) islands.push(piece);
+  });
+  ids.forEach((id) => pos.set(id, { x: x.get(id), y: gen.get(id) * (H + ROW_GAP) }));
+}
+
+/** Steps 3-4 of the layout for one connected piece: spouse clusters, then rows. Writes into x. */
+function layoutPiece(ids, gen, par, kids, pairs, x) {
+  const inPiece = new Set(ids);
+  // 3. clusters of spouses in the same generation (union-find)
   const root = new Map(ids.map((i) => [i, i]));
-  const find = (x) => { while (root.get(x) !== x) x = root.get(x); return x; };
-  pairs.forEach(([a, b]) => { if (gen.get(a) === gen.get(b)) root.set(find(a), find(b)); });
+  const find = (v) => { while (root.get(v) !== v) v = root.get(v); return v; };
+  pairs.forEach(([a, b]) => { if (inPiece.has(a) && inPiece.has(b) && gen.get(a) === gen.get(b)) root.set(find(a), find(b)); });
   const comps = new Map();
   ids.forEach((i) => { const r = find(i); if (!comps.has(r)) comps.set(r, []); comps.get(r).push(i); });
-  const maxGen = Math.max(...gen.values());
+  const minGen = Math.min(...ids.map((i) => gen.get(i)));
+  const maxGen = Math.max(...ids.map((i) => gen.get(i)));
   const rows = Array.from({ length: maxGen + 1 }, () => []);
   for (const m of comps.values()) rows[gen.get(m[0])].push(orderCluster(m));
 
-  // 3. horizontal placement
-  const x = new Map();
+  // 4. horizontal placement
   const width = (cl) => cl.length * W + (cl.length - 1) * COUPLE_GAP;
   const centerOf = (cl) => (x.get(cl[0]) + x.get(cl[cl.length - 1])) / 2;
   const mean = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
@@ -800,12 +836,23 @@ function computeLayout(vis) {
     if (s) row.flat().forEach((id) => x.set(id, x.get(id) - s));
   };
 
-  for (let g = 0; g <= maxGen; g++) place(rows[g], parentIdeal);
+  for (let g = minGen; g <= maxGen; g++) place(rows[g], parentIdeal);
   for (let sweep = 0; sweep < 4; sweep++) {
-    for (let g = maxGen - 1; g >= 0; g--) place(rows[g], childIdeal);
-    for (let g = 1; g <= maxGen; g++) place(rows[g], parentIdeal);
+    for (let g = maxGen - 1; g >= minGen; g--) place(rows[g], childIdeal);
+    for (let g = minGen + 1; g <= maxGen; g++) place(rows[g], parentIdeal);
   }
-  ids.forEach((id) => pos.set(id, { x: x.get(id), y: gen.get(id) * (H + ROW_GAP) }));
+}
+
+/** Shaded box + label behind each piece that isn't linked to the main tree. */
+function drawIslands(layer) {
+  islands.forEach((piece) => {
+    const ps = piece.map((id) => pos.get(id));
+    const x0 = Math.min(...ps.map((p) => p.x)) - W / 2 - ISLAND_PAD, x1 = Math.max(...ps.map((p) => p.x)) + W / 2 + ISLAND_PAD;
+    const y0 = Math.min(...ps.map((p) => p.y)) - ISLAND_PAD - 34, y1 = Math.max(...ps.map((p) => p.y)) + H + ISLAND_PAD;
+    svg('rect', { class: 'island', x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 18 }, layer);
+    svg('text', { class: 'island-label', x: x0 + 14, y: y0 + 22 }, layer).textContent =
+      `Not linked to the main tree · ${piece.length} ${piece.length === 1 ? 'person' : 'people'}`;
+  });
 }
 
 /* ---------------- rendering ---------------- */
@@ -960,6 +1007,8 @@ function render() {
   const kids = kidsIndex();
   const edges = $('#edges'), nodes = $('#nodes');
   edges.replaceChildren(); nodes.replaceChildren(); $('#loops').replaceChildren(); $('#loop-lines').replaceChildren();
+  $('#islands').replaceChildren();
+  drawIslands($('#islands'));
   loops = findLoops();
   drawEdges(edges, vis);                        // records line geometry used by the loops
   drawLoops($('#loops'), $('#loop-lines'));
